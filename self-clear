@@ -1,0 +1,793 @@
+#!/usr/bin/env python3
+"""self-clear: lets a coding agent clear its own session and carry on from its PLAN.md.
+
+For you:
+  self-clear install [claude|codex|agy ...]   add the hooks and the skill (default: every CLI found)
+  self-clear uninstall [claude|codex|agy ...] take them out again
+  self-clear run claude [args ...]            start the CLI so that it can clear itself (also: codex, agy)
+  self-clear config [init]                    show the settings in use, or write them to a file to edit
+
+For the agent, inside a session:
+  self-clear [-m "note to my next self"]      clear when this turn ends, then resume from PLAN.md
+  self-clear plan                             the path of this session's PLAN.md
+  self-clear context                          tokens in this session's context
+"""
+# How it works. A program cannot press keys in the terminal it runs in, so `run` starts the CLI inside a pseudo-terminal
+# and passes everything through. The CLI's own hooks tell it when a turn ends, a session starts and a prompt is taken, so
+# it types /clear and the resume prompt at the right moment without reading the screen. The hooks also work without
+# `run`: then you type /clear yourself, and the plan still comes back.
+#
+# A new CLI is one entry in CLIS, one in EVENTS, its line format in usage_in() and said_in(), and DEFAULTS["marks"].
+import datetime, errno, fcntl, hashlib, json, os, pty, re, select, shutil, signal, subprocess, sys, termios, time, tty
+
+ROOT = os.path.expanduser(os.environ.get("SELF_CLEAR_HOME") or "~/.self-clear")
+STATE = os.path.join(ROOT, "state")
+CONFIG = os.path.join(ROOT, "config.json")
+ME = os.path.realpath(__file__)
+TAIL_BYTES = 4_000_000  # read from the end of a transcript
+
+CLIS = {
+    # flags: given to the CLI by `run`, so it may write in ROOT. agy also needs its own server, or its hooks run elsewhere.
+    "claude": {"home": "CLAUDE_CONFIG_DIR", "default": "~/.claude", "hooks": "settings.json", "skills": "~/.claude/skills",
+               "flags": []},  # see claude_flags(): --add-dir would ask for trust at every start
+    "codex": {"home": "CODEX_HOME", "default": "~/.codex", "hooks": "hooks.json", "skills": "~/.agents/skills",
+              "flags": [f"--add-dir={ROOT}"]},
+    "agy": {"home": "", "default": "~/.gemini", "hooks": "config/hooks.json", "skills": "",
+            "flags": [f"--add-dir={ROOT}", "--no-server"]},
+}
+EVENTS = {
+    "claude": {"SessionStart": "start", "UserPromptSubmit": "prompt", "PostToolUse": "tool", "Stop": "stop"},
+    "codex": {"SessionStart": "start", "UserPromptSubmit": "prompt", "PostToolUse": "tool", "Stop": "stop"},
+    "agy": {"SessionStart": "start", "PreInvocation": "tool", "Stop": "stop"},
+}
+
+DEFAULTS = {
+    # When to remind. A number is tokens, "80%" is a share of the window. `window` is used when the CLI does not report one.
+    "marks": {
+        "claude": {"save": "60%", "clear": "75%", "window": 200_000},
+        "codex": {"save": "70%", "clear": "82%", "window": 258_000},
+        "agy": {"save": "75%", "clear": "85%", "window": 512_000},
+    },
+    "remind_every": 10,           # model or tool calls between two reminders of the same kind
+    "plan": "{home}/plans/{project}-{session}/PLAN.md",  # also possible: "{cwd}/PLAN.md"
+    "require_filled_plan": True,  # refuse to clear while a part of the plan is blank
+    "show_plan_chars": 6000,      # how much of the plan is shown after a clear
+    "show_last_seconds": 120,     # how much of the old session is shown after a clear; 0 = nothing
+    "show_last_chars": 5000,
+    "clear_command": "/clear",
+    "sections": {  # the parts of PLAN.md: heading, hint
+        "Goal": "what this session is for, in one or two lines",
+        "Next steps": "what is done, what is in flight and where (branch, folder, output file), and the next action",
+        "Key links": "files, docs, tickets: full paths or URLs",
+        "Key decisions": "what the user decided, in their words, and what was rejected and why",
+    },
+    "texts": {
+        "start": "Your plan file: {plan}. It belongs to this session and stays the same after a clear. Keep every part of it "
+                 "current. To clear yourself, bring it up to date, then run `{command}` as the last command of a turn.",
+        "restored": "From your plan file (read the whole file before you act on it):\n{content}",
+        "last": "The end of the session before the clear:\n{log}\n(all of it: {transcript})",
+        "shown": "Before the clear:\n{log}",  # drawn on your screen; the CLIs hide what a hook tells the model
+        "save": "PLAN REMINDER: {tokens} tokens in context. Before you go on, bring {plan} up to date{blank}. After a clear "
+                "that file is all you have.",
+        "clear": "CONTEXT REMINDER: {tokens} tokens in context. Nothing is forced: finish what you are doing and answer the "
+                 "user first. At the next good stopping point bring {plan} up to date{blank}, then run `{command}` as the "
+                 "last command of that turn.",
+        "resume": "resume from {plan} (sent by self-clear after a clear): read that file, check whatever it says is in flight, "
+                  "take the next action, and tell the user in one line that you cleared.{note}",
+        "cancelled": "Your self-clear was called off because the user sent a message. Answer it, then run `{command}` again "
+                     "when you reach a good stopping point.",
+    },
+}
+
+
+class Refused(Exception):
+    """Shown to whoever ran the command. The code in front names what is wrong."""
+
+
+# ---------------------------------------------------------------- files
+
+def read(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def read_json(path):
+    return json.loads(read(path)) if os.path.isfile(path) else {}
+
+
+def write(path, text):
+    path = os.path.realpath(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    if os.path.exists(path):
+        shutil.copymode(path, tmp)
+    os.replace(tmp, path)
+
+
+def config():
+    """The defaults with config.json laid over them. "sections" is replaced whole, so parts can be removed."""
+    def merge(base, over, where=""):
+        out = dict(base)
+        for key, value in over.items():
+            if key not in base:
+                raise Refused(f"SELF_CLEAR_CONFIG: unknown setting {where + key!r} in {CONFIG}")
+            deep = isinstance(base[key], dict) and key != "sections"
+            if isinstance(base[key], dict) != isinstance(value, dict):
+                raise Refused(f"SELF_CLEAR_CONFIG: {where + key!r} has the wrong type in {CONFIG}")
+            out[key] = merge(base[key], value, f"{where}{key}.") if deep else value
+        return out
+    try:
+        return merge(DEFAULTS, read_json(CONFIG))
+    except ValueError as exc:
+        raise Refused(f"SELF_CLEAR_CONFIG: {CONFIG} is not valid JSON: {exc}")
+
+
+def fill(text, **values):
+    return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], m[0])), text)
+
+
+# ---------------------------------------------------------------- which session is this
+
+def ps(pid, fields):
+    return subprocess.run(["ps", "-o", fields, "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+
+
+def cli_process():
+    """(cli, pid, has a terminal) of the nearest agent CLI above this process. Nearest, so that a CLI an agent starts from
+    its shell is never taken for the agent itself."""
+    pid = os.getppid()
+    for _ in range(12):
+        row = ps(pid, "ppid=,tty=,comm=").split(None, 2)
+        if len(row) < 3:
+            break
+        name = os.path.basename(row[2].strip())
+        if name in CLIS:
+            return name, pid, "?" not in row[1]
+        pid = int(row[0])
+    return None, None, False
+
+
+def record_path(pid):
+    born = hashlib.sha256(ps(pid, "lstart=").encode()).hexdigest()[:8]  # process ids are reused
+    return os.path.join(STATE, "process", f"{pid}-{born}.json")
+
+
+def current():
+    """The record of the session this command runs in."""
+    cli, pid, terminal = cli_process()
+    record = read_json(record_path(pid)) if pid else {}
+    if not record:
+        raise Refused("SELF_CLEAR_NO_SESSION: no session with hooks here. Run `self-clear install`, then start the CLI again "
+                      "(Codex: also trust the hooks with /hooks)")
+    return {**record, "cli": cli, "pid": pid}
+
+
+# ---------------------------------------------------------------- the plan
+
+def template(cfg):
+    return "# PLAN\n\n" + "\n".join(f"## {name}\n({hint}. Write \"none\" if there is none)\n" for name, hint in cfg["sections"].items())
+
+
+def new_plan(cfg, sid, cwd):
+    path = os.path.expanduser(fill(cfg["plan"], home=ROOT, cwd=cwd, session=sid[:8],
+                                   project=re.sub(r"[^\w.-]+", "-", os.path.basename(cwd.rstrip("/"))) or "root"))
+    if not os.path.exists(path):
+        write(path, template(cfg))
+    return path
+
+
+def plan_parts(cfg, path):
+    """{part: what was written}, "" while it is missing or only the hint is there."""
+    text, out = read(path) if os.path.exists(path) else "", {}
+    for name, hint in cfg["sections"].items():
+        m = re.search(rf"^##[ \t]+{re.escape(name)}[ \t]*\n(.*?)(?=^##?[ \t]|\Z)", text, re.S | re.M | re.I)
+        out[name] = m[1].replace(f"({hint}. Write \"none\" if there is none)", "").strip() if m else ""
+    return out
+
+
+def blank(cfg, path):
+    return [name for name, body in plan_parts(cfg, path).items() if not body]
+
+
+# ---------------------------------------------------------------- transcripts
+
+def tail(path):
+    """The end of a transcript, newest line first, as JSON objects."""
+    if not path or not os.path.isfile(path):
+        return
+    with open(path, "rb") as f:
+        f.seek(max(0, os.path.getsize(path) - TAIL_BYTES))
+        lines = f.read().decode("utf-8", "replace").splitlines()
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            yield row
+
+
+def usage_in(row):
+    """(tokens, window) if this line tells how full the context is, else None. After a compaction older figures are void."""
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    if "step_index" in row:  # agy
+        if row.get("type") == "CHECKPOINT":
+            return 0, 0
+        total = sum(int(row.get(k) or 0) for k in ("input_tokens", "cache_read_tokens", "output_tokens"))
+        return (total, 0) if row.get("type") == "PLANNER_RESPONSE" and total else None
+    if row.get("type") == "compacted" or row.get("subtype") == "compact_boundary":
+        return 0, 0
+    info = payload.get("info") if payload.get("type") == "token_count" else None
+    if info and info.get("last_token_usage"):  # Codex
+        return info["last_token_usage"].get("total_tokens") or 0, info.get("model_context_window") or 0
+    if row.get("type") == "assistant" and not row.get("isSidechain"):  # Claude Code
+        usage = (row.get("message") or {}).get("usage") or {}
+        total = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
+        return (total, 0) if total else None
+    return None
+
+
+def context(transcript):
+    return next((found for row in tail(transcript) if (found := usage_in(row))), (0, 0))
+
+
+def text_of(content):
+    if isinstance(content, list):
+        return "\n".join(c.get("text") or f"[{c.get('type')}]" if isinstance(c, dict) else str(c) for c in content)
+    return content if isinstance(content, str) else json.dumps(content or "")
+
+
+def said_in(row):
+    """[(who, text)] of one transcript line."""
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    kind = payload.get("type") or ""
+    if "step_index" in row:  # agy
+        body = text_of(row.get("content"))
+        if row.get("type") == "PLANNER_RESPONSE":
+            return [("agent", body), *(("command", json.dumps(c.get("args", c))) for c in row.get("tool_calls") or [])]
+        asked = re.search(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", body, re.S)
+        who = {"USER_INPUT": "user", "GENERIC": "result"}.get(row.get("type"))
+        return [(who, asked[1] if asked else body)] if who else []
+    if row.get("type") == "response_item":  # Codex
+        if kind == "message" and payload.get("role") in ("user", "assistant"):
+            return [("user" if payload["role"] == "user" else "agent", text_of(payload.get("content")))]
+        if kind in ("function_call", "custom_tool_call"):
+            return [("command", text_of(payload.get("arguments") or payload.get("input")))]
+        return [("result", text_of(payload.get("output")))] if kind.endswith("_call_output") else []
+    if row.get("type") not in ("user", "assistant") or row.get("isMeta") or row.get("isSidechain"):
+        return []
+    content, out = (row.get("message") or {}).get("content"), []  # Claude Code
+    for part in [{"type": "text", "text": content}] if isinstance(content, str) else content or []:
+        if part.get("type") == "text":
+            out.append(("user" if row["type"] == "user" else "agent", part.get("text") or ""))
+        elif part.get("type") == "tool_use":
+            inp = part.get("input") or {}
+            out.append(("command", f"{part.get('name')}: {inp.get('command') or json.dumps(inp)}"))
+        elif part.get("type") == "tool_result":
+            out.append(("result", text_of(part.get("content"))))
+    return out
+
+
+def last_words(cfg, transcript):
+    """(all, chat only) of the last seconds of a session, oldest first. The chat goes in first; commands and results get the room it leaves."""
+    found, end = [], None
+    for row in tail(transcript) if cfg["show_last_seconds"] else ():
+        stamp = row.get("timestamp") or row.get("created_at")
+        if not isinstance(stamp, str):
+            continue
+        when = datetime.datetime.fromisoformat(re.sub(r"\.\d+", "", stamp).replace("Z", "+00:00"))
+        if end and (end - when).total_seconds() > cfg["show_last_seconds"]:
+            break
+        for who, text in reversed(said_in(row)):
+            text = re.sub(r"<system-reminder>.*?</system-reminder>", "", text, flags=re.S).strip()
+            if text and not text.startswith("<"):  # tags mark what the CLI wrote itself
+                end = end or when
+                limit = 1500 if who in ("user", "agent") else 500
+                found.append((who, f"{who}: {text[:limit]}" + (" [...]" if len(text) > limit else "")))
+    kept, used = {}, 0
+    for i in sorted(range(len(found)), key=lambda i: (found[i][0] not in ("user", "agent"), i)):  # i = 0 is the newest
+        if used + len(found[i][1]) <= cfg["show_last_chars"]:
+            kept[i] = found[i][1]
+            used += len(found[i][1])
+    order = sorted(kept, reverse=True)
+    return "\n".join(kept[i] for i in order), "\n".join(kept[i] for i in order if found[i][0] in ("user", "agent"))
+
+
+# ---------------------------------------------------------------- hooks
+
+def tell_runner(pid, event):
+    """Tell `self-clear run` what happened, but only from the CLI it started, not from one started inside that session."""
+    folder = os.environ.get("SELF_CLEAR_RUN")
+    if folder and os.path.isdir(folder):
+        runner, up = int(os.path.basename(folder)), pid
+        for _ in range(4):  # an npm install puts a node process in between
+            row = ps(up, "ppid=,comm=").split(None, 1)
+            if len(row) < 2 or (up != pid and os.path.basename(row[1].strip()) in CLIS):
+                return None
+            up = int(row[0])
+            if up == runner:
+                with open(os.path.join(folder, "events"), "a") as f:
+                    f.write(event + "\n")
+                return folder
+    return None
+
+
+def session(cfg, cli, pid, payload, starting=False):
+    """This process's record, brought up to date. A new session id in the same process is what a clear looks like."""
+    sid, path = payload["sid"], record_path(pid)
+    record = read_json(path)
+    if record.get("sid") == sid:
+        return record, None
+    if record and not starting:
+        return None, None  # another session of this process, such as a subagent
+    known = os.path.join(STATE, "session", re.sub(r"[^\w-]", "", sid))  # so a resumed session finds its plan again
+    carried = record.get("plan") if payload["source"] not in ("resume", "fork") else None
+    plan = read(known) if os.path.isfile(known) else carried or new_plan(cfg, sid, payload["cwd"])
+    before = record.get("transcript") if carried else None
+    record = {"sid": sid, "plan": plan, "transcript": payload["transcript"]}
+    write(path, json.dumps(record))
+    write(known, plan)
+    return record, before
+
+
+def on_start(cfg, cli, pid, payload):
+    record, before = session(cfg, cli, pid, payload, starting=True)
+    tell_runner(pid, f"start {payload['sid']}")
+    plan, texts = record["plan"], cfg["texts"]
+    if not os.path.exists(plan):
+        write(plan, template(cfg))
+    out = [fill(texts["start"], plan=plan, command=command())]
+    content = "\n\n".join(f"## {name}\n{body}" for name, body in plan_parts(cfg, plan).items() if body)
+    if content:
+        limit = cfg["show_plan_chars"]
+        out.append(fill(texts["restored"], plan=plan, content=content[:limit] + ("\n[cut: read the file]" if len(content) > limit else "")))
+    log, chat = last_words(cfg, before) if before else ("", "")
+    if log:
+        out.append(fill(texts["last"], log=log, transcript=before))
+        payload["show"] = fill(texts["shown"], log=chat) if chat else ""
+    return "\n\n".join(out)
+
+
+def on_prompt(cfg, cli, pid, payload):
+    session(cfg, cli, pid, payload)
+    folder = tell_runner(pid, "prompt")
+    request = folder and os.path.join(folder, "request")
+    if request and os.path.exists(request):  # the turn that asked for the clear was interrupted, or the user spoke up
+        os.remove(request)
+        return fill(cfg["texts"]["cancelled"], command=command())
+    return None
+
+
+def mark(value, window):
+    return int(window * float(value[:-1]) / 100) if isinstance(value, str) and value.endswith("%") else int(value)
+
+
+def on_tool(cfg, cli, pid, payload):
+    record, _ = session(cfg, cli, pid, payload)
+    if cli == "agy":
+        tell_runner(pid, "prompt")  # agy has no prompt hook; a model call shows that a turn runs
+    if not record:
+        return None
+    marks = cfg["marks"][cli]
+    tokens, window = context(payload["transcript"])
+    save, clear = (mark(marks[k], window or marks["window"]) for k in ("save", "clear"))
+    seen_path = os.path.join(STATE, "reminded", re.sub(r"[^\w-]", "", payload["sid"]))
+    if tokens < min(save, clear):
+        if os.path.exists(seen_path):
+            os.remove(seen_path)
+        return None
+    level, plan, seen = "clear" if tokens >= clear else "save", record["plan"], read_json(seen_path)
+    if seen.get("level") == level:
+        saved = level == "save" and os.path.exists(plan) and os.path.getmtime(plan) > seen["since"]
+        if saved or seen["calls"] + 1 < cfg["remind_every"]:
+            write(seen_path, json.dumps({**seen, "calls": seen["calls"] + 1}))
+            return None
+    since = seen["since"] if seen.get("level") == level else time.time()
+    write(seen_path, json.dumps({"level": level, "calls": 0, "since": since}))
+    lacks = blank(cfg, plan)
+    return fill(cfg["texts"][level], tokens=f"{tokens // 1000}k", plan=plan, command=command(),
+                blank=f" (still blank: {', '.join(lacks)})" if lacks else "")
+
+
+def on_stop(cfg, cli, pid, payload):
+    if payload["sid"] == read_json(record_path(pid)).get("sid") and not payload["cancelled"]:
+        tell_runner(pid, "stop")
+
+
+def hook(event):
+    """Runs inside the CLI. It never breaks a session: a failure goes to stderr and the CLI carries on."""
+    text, native, payload = None, "", {}
+    cli = "claude"
+    try:
+        raw = json.loads(sys.stdin.read() or "{}")
+        cli, pid, terminal = cli_process()
+        sid = raw.get("session_id") or raw.get("conversationId")
+        subagent = raw.get("agent_id") or raw.get("rootConversationId", sid) not in (sid, "", None)
+        native = raw.get("hook_event_name") or ""
+        if cli and terminal and sid and not subagent:  # a background run has nobody to clear for
+            payload = {"sid": sid, "source": raw.get("source") or "", "cancelled": raw.get("terminationReason") == "USER_CANCELED",
+                       "transcript": raw.get("transcript_path") or raw.get("transcriptPath") or "",
+                       "cwd": raw.get("cwd") or (raw.get("workspacePaths") or [os.getcwd()])[0]}
+            text = {"start": on_start, "prompt": on_prompt, "tool": on_tool, "stop": on_stop}[event](config(), cli, pid, payload)
+    except Exception as exc:
+        print(f"self-clear {event} hook: {exc!r}", file=sys.stderr)
+    if cli == "agy":
+        print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]} if text else {}))
+    elif text:
+        out = {"hookSpecificOutput": {"hookEventName": native, "additionalContext": text}}
+        print(json.dumps({**({"systemMessage": payload["show"]} if payload.get("show") else {}), **out}))
+
+
+# ---------------------------------------------------------------- run: the CLI inside a pseudo-terminal
+
+class Runner:
+    """Passes keys and output through, and works off one clear request at a time:
+    idle -> (request and turn ended) settle -> clearing -> resuming -> idle."""
+    SETTLE = 1.5          # seconds without output after a turn ended, so other hooks and drawing are done
+    SETTLE_MAX = 15
+    TYPING = 3            # a person who typed this recently is not interrupted
+    START_WAIT = 15       # Claude Code reports the new session at once
+    START_WAIT_LAZY = 4   # others may report it only with the next prompt, so do not wait long
+    PROMPT_WAIT = 30
+    TRIES = 3
+    BLOCKED_RETRY = 5     # seconds until the next try while a dialog covers the prompt box
+    BLOCKED_MAX = 900
+
+    def __init__(self, cli, master, folder, clear_command):
+        self.cli, self.master, self.folder, self.clear_command = cli, master, folder, clear_command
+        self.state, self.since, self.tries, self.offset = "idle", time.time(), 0, 0
+        self.keys = []          # [(when, bytes)] still to be typed
+        self.draft = ""         # what the person has typed and not sent
+        self.held = b""         # what they type while a clear runs
+        self.echo = b""         # output since the first word was typed
+        self.check = None       # (when, first word, rest of the line): see type_line
+        self.retry_at = self.blocked_since = None
+        self.last_key = self.last_output = 0.0
+        self.sid = self.old_sid = self.prompt = None
+
+    def log(self, text):
+        with open(os.path.join(ROOT, "log"), "a") as f:
+            f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} run={os.path.basename(self.folder)} {self.cli} {text}\n")
+
+    def go(self, state):
+        self.state, self.since = state, time.time()
+
+    def type_line(self, text, delay=0.0):
+        """Type a line and send it, but only into the prompt box. A CLI may open a dialog of its own after a turn, and Enter
+        would answer it. So the first word goes first, and the rest and Enter follow only once that word shows on screen."""
+        now = time.time() + delay
+        word = text.split(" ")[0]
+        self.keys = [(now, b"\x05" + b"\x15" * (self.draft.count("\n") + 2)), (now + 0.3, word.encode())]
+        self.check, self.echo, self.retry_at = (now + 1.3, word, text[len(word):]), b"", None
+
+    def check_echo(self, now):
+        _, word, rest = self.check
+        self.check = None
+        seen = re.sub(rb"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?<>=]*[a-zA-Z]|\s", b"", self.echo)
+        if word.encode() in seen:
+            self.blocked_since, self.since = None, now
+            # Enter comes later: a CLI takes keys that arrive together for a paste, and Enter for a new line in it.
+            self.keys += [(now, rest.encode()), (now + 0.7, b"\r")]
+            return
+        if not self.blocked_since:
+            self.blocked_since = now
+            self.log("SELF_CLEAR_BLOCKED: the prompt box does not take text, probably an open dialog; waiting for you to close it")
+        self.retry_at = now + self.BLOCKED_RETRY
+        if self.held:  # they need the keyboard to answer the dialog
+            os.write(self.master, self.held)
+            self.held = b""
+
+    def saw(self, data):
+        self.last_output = time.time()
+        if self.check:
+            self.echo += data
+
+    def from_person(self, data):
+        if self.state in ("clearing", "resuming") and not self.retry_at and not data.startswith(b"\x1b"):  # ESC: also the terminal's own answers
+            self.held += data
+            return
+        os.write(self.master, data)
+        if data.startswith(b"\x1b") and not data.startswith(b"\x1b[200~"):
+            return
+        self.last_key = time.time()
+        for ch in re.sub(r"\x1b\[20[01]~", "", data.decode("utf-8", "ignore")):
+            if ch in "\r\x03\x15":
+                self.draft = ""
+            elif ch in "\x7f\x08":
+                self.draft = self.draft[:-1]
+            elif ch.isprintable() or ch == "\n":
+                self.draft += ch
+
+    def events(self):
+        path = os.path.join(self.folder, "events")
+        if not os.path.exists(path):
+            return []
+        with open(path) as f:
+            f.seek(self.offset)
+            text = f.read()
+        text = text[:text.rfind("\n") + 1]
+        self.offset += len(text)
+        return text.splitlines()
+
+    def step(self):
+        now = time.time()
+        while self.keys and self.keys[0][0] <= now:
+            os.write(self.master, self.keys.pop(0)[1])
+        for event in self.events():
+            self.on_event(event)
+        if self.check and now >= self.check[0]:
+            self.check_echo(now)
+        if self.retry_at:
+            if now - self.blocked_since > self.BLOCKED_MAX:
+                self.finish("SELF_CLEAR_FAILED: the prompt box stayed blocked")
+            elif now > self.retry_at and now - self.last_key > self.TYPING:
+                self.clear() if self.state == "clearing" else self.resume()
+            return
+        waited = now - self.since
+        if self.state == "settle" and now - self.last_key > self.TYPING:
+            if now - max(self.last_output, self.since) > self.SETTLE or waited > self.SETTLE_MAX:
+                request = os.path.join(self.folder, "request")
+                self.prompt, self.old_sid, self.tries = read(request), self.sid, 1
+                os.remove(request)
+                self.clear()
+        elif self.state == "clearing" and waited > (self.START_WAIT if self.cli == "claude" else self.START_WAIT_LAZY):
+            if self.cli != "claude":
+                self.resume()
+            elif self.tries < self.TRIES:
+                self.tries += 1
+                self.clear()
+            else:
+                self.finish("SELF_CLEAR_FAILED: the CLI did not start a new session")
+        elif self.state == "resuming" and waited > self.PROMPT_WAIT:
+            if self.tries < self.TRIES:
+                self.tries += 1
+                self.resume()
+            else:
+                self.finish("SELF_CLEAR_RESUME_FAILED: cleared, but the CLI did not take the resume prompt")
+
+    def on_event(self, event):
+        name, _, sid = event.partition(" ")
+        if name == "start":
+            self.sid = sid
+            if self.state == "clearing" and sid != self.old_sid:
+                self.tries = 1
+                self.resume()
+        elif name == "stop" and self.state == "idle" and os.path.exists(os.path.join(self.folder, "request")):
+            self.go("settle")
+        elif name == "prompt" and self.state == "settle":
+            self.go("idle")  # a new turn began first; its end is the next chance
+        elif name == "prompt" and self.retry_at:
+            self.finish("SELF_CLEAR_CANCELLED: you sent a message first")
+        elif name == "prompt" and self.state == "resuming":
+            cleared = self.sid != self.old_sid
+            self.finish("SELF_CLEAR_RESUMED" if cleared else "SELF_CLEAR_FAILED: resumed, but in the same session")
+
+    def clear(self):
+        self.log(f"SELF_CLEAR_SENT try={self.tries}")
+        self.type_line(self.clear_command)
+        self.go("clearing")
+
+    def resume(self):
+        self.type_line(self.prompt, delay=1)  # the new session is still drawing itself
+        self.go("resuming")
+
+    def finish(self, result):
+        self.log(result)
+        back = re.sub(r"[\r\n]+", " ", self.draft).encode() + self.held  # what the person had typed, still unsent
+        self.keys, self.held = ([(time.time() + 1, back)] if back and not self.retry_at else []), b""
+        self.check = self.retry_at = self.blocked_since = None
+        self.go("idle")
+
+
+def claude_flags(argv):
+    """Lets Claude Code edit its plan and run self-clear without asking each time. Your own --settings wins."""
+    if any(a.split("=")[0] == "--settings" for a in argv):
+        return []
+    rules = [f"Read(/{ROOT}/plans/**)", f"Edit(/{ROOT}/plans/**)", f"Bash({command()}:*)"]
+    return ["--settings", json.dumps({"permissions": {"allow": rules}})]
+
+
+def run(argv):
+    cli = os.path.basename(argv[0]) if argv else ""
+    if cli not in CLIS:
+        raise Refused(f"SELF_CLEAR_UNKNOWN_CLI: use one of {', '.join(CLIS)}, as in `self-clear run claude`")
+    program = shutil.which(argv[0])
+    if not program:
+        raise Refused(f"SELF_CLEAR_CLI_MISSING: {argv[0]} is not on PATH")
+    if not installed(cli):
+        raise Refused(f"SELF_CLEAR_NOT_INSTALLED: run `self-clear install {cli}` first")
+    clear_command = config()["clear_command"]
+    flags = claude_flags(argv) if cli == "claude" else CLIS[cli]["flags"]
+    command_line = [program, *flags, *argv[1:]]
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        os.execv(program, [program, *argv[1:]])  # a script or a pipe: nothing to clear
+    folder = os.path.join(STATE, "run", str(os.getpid()))
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    os.environ["SELF_CLEAR_RUN"] = folder
+    child, master = pty.fork()
+    if child == 0:
+        try:
+            os.execv(program, command_line)
+        finally:
+            os._exit(127)
+
+    def resize(*_):
+        fcntl.ioctl(master, termios.TIOCSWINSZ, fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))
+    resize()
+    signal.signal(signal.SIGWINCH, resize)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda number, _: os.kill(child, number))
+    runner, before, inputs = Runner(cli, master, folder, clear_command), termios.tcgetattr(0), [0, master]
+    try:
+        tty.setraw(0)
+        while True:
+            ready = select.select(inputs, [], [], 0.1)[0]
+            if master in ready:
+                try:
+                    data = os.read(master, 65536)
+                except OSError as exc:
+                    if exc.errno != errno.EIO:
+                        raise
+                    data = b""
+                if not data:
+                    break
+                runner.saw(data)
+                while data:
+                    data = data[os.write(1, data):]
+            if 0 in ready:
+                data = os.read(0, 65536)
+                if data:
+                    runner.from_person(data)
+                else:
+                    inputs.remove(0)
+            runner.step()
+    finally:
+        termios.tcsetattr(0, termios.TCSADRAIN, before)
+        shutil.rmtree(folder, ignore_errors=True)
+    return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+
+
+# ---------------------------------------------------------------- commands
+
+def command():
+    return "self-clear" if os.path.realpath(shutil.which("self-clear") or "") == ME else ME
+
+
+def clear(note):
+    cfg, record = config(), current()
+    plan = record["plan"]
+    lacks = blank(cfg, plan) if cfg["require_filled_plan"] else []
+    if lacks:
+        raise Refused(f"SELF_CLEAR_PLAN_INCOMPLETE: not cleared. In {plan} fill in: {', '.join(lacks)}. Write \"none\" under a "
+                      "part that has nothing, then run self-clear again.")
+    folder = tell_runner(record["pid"], "request")
+    if not folder:
+        raise Refused(f"SELF_CLEAR_NOT_WRAPPED: this session was not started with `self-clear run {record['cli']}`, so it cannot "
+                      f"clear itself. The plan is complete: ask the user to type {cfg['clear_command']}; the plan comes back by itself.")
+    prompt = fill(cfg["texts"]["resume"], plan=plan, note=f" My note from before the clear: {note}" if note else "")
+    write(os.path.join(folder, "request"), " ".join(prompt.split()))  # one line: a line break would send half of it
+    print("SELF_CLEAR_ARMED: end your turn now. The session clears when the turn ends, then resumes from " + plan)
+
+
+def hooks_file(cli):
+    entry = CLIS[cli]
+    return os.path.join(os.path.expanduser(os.environ.get(entry["home"]) or entry["default"]), entry["hooks"])
+
+
+def ours(entry):
+    return "self-clear" in json.dumps(entry) and " hook " in json.dumps(entry)
+
+
+def installed(cli):
+    data = read_json(hooks_file(cli))
+    return "self-clear" in data if cli == "agy" else any(ours(e) for e in (data.get("hooks") or {}).get("Stop", []))
+
+
+def set_hooks(cli, on):
+    """Add or remove our hooks in the CLI's own settings file. Everything else in it stays; the old file is kept beside it."""
+    path = hooks_file(cli)
+    try:
+        data = read_json(path)
+    except ValueError as exc:
+        raise Refused(f"SELF_CLEAR_SETTINGS_UNREADABLE: {path} is not valid JSON, nothing changed: {exc}")
+    before = json.dumps(data)
+    entry = lambda event: {"type": "command", "command": f"'{ME}' hook {event}", "timeout": 15}
+    if cli == "agy":
+        data.pop("self-clear", None)
+        if on:
+            data["self-clear"] = {name: [entry(event)] for name, event in EVENTS[cli].items()}
+    else:
+        hooks = data.setdefault("hooks", {})
+        for name, event in EVENTS[cli].items():
+            kept = [e for e in hooks.get(name, []) if not ours(e)]
+            hooks[name] = kept + ([{"hooks": [entry(event)]}] if on else [])
+            if not hooks[name]:
+                del hooks[name]
+        if not hooks:
+            del data["hooks"]
+    if json.dumps(data) != before:
+        if os.path.exists(path):
+            shutil.copy2(path, path + ".before-self-clear")
+        write(path, json.dumps(data, indent=2) + "\n")
+    return path
+
+
+def set_skill(cli, on):
+    if not CLIS[cli]["skills"]:
+        return
+    source = os.path.join(os.path.dirname(ME), "skills", "self-clear")
+    target = os.path.join(os.path.expanduser(CLIS[cli]["skills"]), "self-clear")
+    if cli == "claude" and os.environ.get("CLAUDE_CONFIG_DIR"):
+        target = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "skills", "self-clear")
+    if os.path.islink(target) and os.path.realpath(target) == source:
+        if not on:
+            os.remove(target)
+    elif on and os.path.lexists(target):
+        print(f"  kept your own skill at {target}")
+    elif on:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        os.symlink(source, target)
+
+
+def install(names, on):
+    unknown = [n for n in names if n not in CLIS]
+    if unknown:
+        raise Refused(f"SELF_CLEAR_UNKNOWN_CLI: {', '.join(unknown)}; use {', '.join(CLIS)}")
+    found = names or [n for n in CLIS if (shutil.which(n) if on else installed(n))]
+    if not found:
+        print("No CLI found." if on else "Nothing to remove.")
+    for cli in found:
+        print(f"{cli}: hooks {'in' if on else 'removed from'} {set_hooks(cli, on)}")
+        set_skill(cli, on)
+        if on and cli == "codex":
+            print("  Codex runs new hooks only after you trust them: open codex and type /hooks")
+    if on and found:
+        print(f"Start with: {command()} run {found[0]}")
+
+
+def show_config(argv):
+    if argv == ["init"]:
+        if os.path.exists(CONFIG):
+            raise Refused(f"SELF_CLEAR_CONFIG_EXISTS: {CONFIG}")
+        write(CONFIG, json.dumps(DEFAULTS, indent=2, ensure_ascii=False) + "\n")
+        print(CONFIG)
+    else:
+        print(f"# {CONFIG}{'' if os.path.exists(CONFIG) else ' (not there: these are the defaults)'}")
+        print(json.dumps(config(), indent=2, ensure_ascii=False))
+
+
+def main(argv):
+    name, rest = (argv[0], argv[1:]) if argv else ("", [])
+    if name == "hook":
+        hook(rest[0])
+    elif name == "run":
+        return run(rest)
+    elif name in ("install", "uninstall"):
+        install(rest, name == "install")
+    elif name == "config":
+        show_config(rest)
+    elif name == "plan" and not rest:
+        print(current()["plan"])
+    elif name == "context" and not rest:
+        record = current()
+        tokens, window = context(record["transcript"])
+        window = window or config()["marks"][record["cli"]]["window"]
+        print(f"{tokens} tokens, {100 * tokens // window}% of {window}")
+    elif name == "" or (name == "-m" and len(rest) == 1 and rest[0].strip()):
+        clear(rest[0].strip() if rest else "")
+    elif name in ("-h", "--help", "help"):
+        print(__doc__.strip())
+    else:
+        raise Refused(f"SELF_CLEAR_USAGE: do not know {' '.join(argv)!r}. A note goes after -m. See self-clear --help")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Refused as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(2)

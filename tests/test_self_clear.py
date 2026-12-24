@@ -1,0 +1,227 @@
+"""Run: pytest -q. Every test has its own home folder; no real settings are touched."""
+import importlib.machinery, importlib.util, json, os
+from pathlib import Path
+
+import pytest
+
+A, B, C = "aaaa1111-session-a", "bbbb2222-session-b", "cccc3333-session-c"
+FILLED = "# PLAN\n\n## Goal\nship it\n\n## Next steps\nrun tests\n\n## Key links\nnone\n\n## Key decisions\nno new deps\n"
+
+
+@pytest.fixture
+def sc(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("SELF_CLEAR_HOME", str(tmp_path / "sc"))
+    for name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "SELF_CLEAR_RUN"):
+        monkeypatch.delenv(name, raising=False)
+    loader = importlib.machinery.SourceFileLoader("self_clear", str(Path(__file__).resolve().parent.parent / "self-clear"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("self_clear", loader))
+    loader.exec_module(module)
+    monkeypatch.setattr(module, "record_path", lambda pid: str(tmp_path / f"sc/state/process/{pid}.json"))
+    return module
+
+
+def payload(sid, transcript="", source="startup"):
+    return {"sid": sid, "source": source, "transcript": str(transcript), "cwd": "/work/my app", "cancelled": False}
+
+
+def start(sc, sid, cli="claude", pid=7, **kw):
+    data = payload(sid, **kw)
+    return sc.on_start(sc.config(), cli, pid, data), data
+
+
+def plan_of(sc, pid=7):
+    return Path(json.loads(Path(sc.record_path(pid)).read_text())["plan"])
+
+
+def claude_line(second, role, content, **usage):
+    return json.dumps({"type": role, "timestamp": f"2026-01-01T10:{second // 60:02}:{second % 60:02}.123Z",
+                       "message": {"content": content, "usage": usage}})
+
+
+@pytest.mark.parametrize("cli, source", [("claude", "clear"), ("codex", "clear"), ("agy", "")])
+def test_the_plan_and_the_chat_come_back_after_a_clear(sc, tmp_path, cli, source):
+    log = tmp_path / "old.jsonl"
+    log.write_text("\n".join([claude_line(0, "user", "TOO OLD"), claude_line(200, "user", "ASKED"), claude_line(210, "assistant", "ANSWERED")]))
+    start(sc, A, cli, transcript=log)
+    plan = plan_of(sc)
+    plan.write_text(FILLED)
+    text, data = start(sc, B, cli, source=source)
+    assert plan_of(sc) == plan and "ship it" in text and "no new deps" in text
+    assert text.index("ASKED") < text.index("ANSWERED") and "TOO OLD" not in text and "ASKED" in data["show"]
+
+
+def test_a_new_process_gets_a_new_plan_and_a_resumed_session_its_old_one(sc):
+    start(sc, A, pid=7), start(sc, B, pid=8)
+    assert plan_of(sc, 7) != plan_of(sc, 8)
+    start(sc, A, pid=9, source="resume")
+    assert plan_of(sc, 9) == plan_of(sc, 7)
+
+
+def test_another_session_in_the_same_process_is_left_alone(sc):
+    start(sc, A)
+    assert sc.on_tool(sc.config(), "claude", 7, payload(C)) is None
+    assert json.loads(Path(sc.record_path(7)).read_text())["sid"] == A
+
+
+def test_chat_is_kept_before_commands(sc, tmp_path):
+    log = tmp_path / "t.jsonl"
+    noise = claude_line(20, "user", [{"type": "tool_result", "content": "x" * 5000}])
+    log.write_text("\n".join([claude_line(10, "user", "ASKED"), *[noise] * 60, claude_line(30, "assistant", "ANSWERED")]))
+    everything, chat = sc.last_words(sc.config(), str(log))
+    assert "ASKED" in everything and "result:" in everything and len(everything) < 6000
+    assert chat == "user: ASKED\nagent: ANSWERED"
+
+
+@pytest.mark.parametrize("line, expected", [
+    ({"type": "assistant", "message": {"usage": {"input_tokens": 5, "cache_read_input_tokens": 90, "output_tokens": 5}}}, (100, 0)),
+    ({"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"total_tokens": 100}, "model_context_window": 400}}}, (100, 400)),
+    ({"step_index": 1, "type": "PLANNER_RESPONSE", "input_tokens": 60, "cache_read_tokens": 30, "output_tokens": 10}, (100, 0)),
+    ({"step_index": 2, "type": "CHECKPOINT", "input_tokens": 900}, (0, 0)),
+])
+def test_context_is_read_from_each_cli(sc, tmp_path, line, expected):
+    log = tmp_path / "t.jsonl"
+    log.write_text(json.dumps(line) + "\n{broken\n")
+    assert sc.context(str(log)) == expected
+
+
+def test_reminders_save_first_then_clear_and_not_too_often(sc, tmp_path):
+    log = tmp_path / "t.jsonl"
+    start(sc, A, transcript=log)
+
+    def at(tokens):
+        log.write_text(claude_line(1, "assistant", "x", input_tokens=tokens))
+        return sc.on_tool(sc.config(), "claude", 7, payload(A, log)) or ""
+    assert at(10_000) == ""
+    first = at(125_000)
+    assert first.startswith("PLAN REMINDER") and "still blank: Goal" in first
+    assert [bool(at(126_000)) for _ in range(10)] == [False] * 9 + [True]
+    plan_of(sc).write_text(FILLED), os.utime(plan_of(sc), (4e9, 4e9))
+    assert not any(at(130_000) for _ in range(15))
+    assert at(160_000).startswith("CONTEXT REMINDER") and at(161_000) == ""
+
+
+def test_config_changes_marks_texts_and_sections_and_names_mistakes(sc):
+    sc.write(sc.CONFIG, json.dumps({"marks": {"claude": {"clear": 5}}, "texts": {"start": "HI {plan}"}, "sections": {"Todo": "x"}}))
+    cfg = sc.config()
+    assert cfg["marks"]["claude"] == {"save": "60%", "clear": 5, "window": 200_000} and list(cfg["sections"]) == ["Todo"]
+    assert start(sc, A)[0].startswith("HI /")
+    sc.write(sc.CONFIG, '{"remind_evry": 3}')
+    with pytest.raises(sc.Refused, match="remind_evry"):
+        sc.config()
+
+
+def test_clear_refuses_a_blank_plan_and_an_unwrapped_session(sc, monkeypatch):
+    start(sc, A)
+    monkeypatch.setattr(sc, "cli_process", lambda: ("claude", 7, True))
+    with pytest.raises(sc.Refused, match="PLAN_INCOMPLETE.*Goal, Next steps"):
+        sc.clear("")
+    plan_of(sc).write_text(FILLED)
+    with pytest.raises(sc.Refused, match="NOT_WRAPPED"):
+        sc.clear("")
+
+
+def test_clear_leaves_one_line_for_the_runner_and_a_user_message_calls_it_off(sc, tmp_path, monkeypatch):
+    start(sc, A)
+    plan_of(sc).write_text(FILLED)
+    monkeypatch.setattr(sc, "cli_process", lambda: ("claude", 7, True))
+    monkeypatch.setattr(sc, "tell_runner", lambda pid, event: str(tmp_path))
+    sc.clear("check\nCI")
+    request = tmp_path / "request"
+    assert "\n" not in request.read_text() and "check CI" in request.read_text()
+    assert "called off" in sc.on_prompt(sc.config(), "claude", 7, payload(A)) and not request.exists()
+
+
+@pytest.mark.parametrize("cli", ["claude", "codex", "agy"])
+def test_install_keeps_other_hooks_and_uninstall_restores_the_file(sc, cli):
+    path = Path(sc.hooks_file(cli))
+    path.parent.mkdir(parents=True)
+    mine = {"mine": {"Stop": []}} if cli == "agy" else {"model": "x", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "mine"}]}]}}
+    path.write_text(json.dumps(mine))
+    for _ in range(2):  # twice changes nothing more
+        sc.install([cli], True)
+    assert sc.installed(cli) and path.read_text().count("hook stop") == 1 and "mine" in path.read_text()
+    sc.install([cli], False)
+    assert json.loads(path.read_text()) == mine and not sc.installed(cli)
+
+
+class TestRunner:
+    @pytest.fixture
+    def runner(self, sc, tmp_path, monkeypatch):
+        self.now, self.sent = 1000.0, b""
+        monkeypatch.setattr(sc.time, "time", lambda: self.now)
+        self.dialog = False
+
+        def write(fd, data):
+            self.sent += data
+            if not self.dialog:
+                self.r.saw(data)  # the prompt box shows what is typed
+            return len(data)
+        monkeypatch.setattr(sc.os, "write", write)
+        run = tmp_path / "123"
+        run.mkdir()
+        os.makedirs(sc.ROOT, exist_ok=True)
+        runner = sc.Runner("claude", 99, str(run), "/clear")
+        self.run, self.r = run, runner
+        self.event(f"start {A}")
+        return runner
+
+    def event(self, text):
+        with open(self.run / "events", "a") as f:
+            f.write(text + "\n")
+        self.r.step()
+
+    def wait(self, seconds):
+        for _ in range(int(seconds * 10)):
+            self.now += 0.1
+            self.r.step()
+
+    def ask(self):
+        (self.run / "request").write_text("resume from PLAN")
+
+    def test_the_whole_loop_puts_an_unsent_draft_back(self, runner):
+        self.ask()
+        self.wait(5)
+        assert self.sent == b""  # the turn has not ended
+        runner.from_person(b"dra")
+        runner.from_person(b"ft")
+        self.sent = b""
+        self.event("stop")
+        self.wait(5)
+        assert b"/clear" in self.sent and self.sent.endswith(b"\r")
+        runner.from_person(b"!")  # typed while it clears
+        self.event(f"start {B}")
+        self.wait(3)
+        assert b"resume from PLAN" in self.sent
+        self.event("prompt")
+        self.wait(2)
+        assert self.sent.endswith(b"draft!") and runner.state == "idle"
+
+    def test_it_waits_for_a_person_who_is_typing(self, runner):
+        self.ask()
+        self.event("stop")
+        for _ in range(10):
+            runner.from_person(b"x")
+            self.wait(1)
+        assert b"/clear" not in self.sent
+
+    def test_an_open_dialog_is_never_answered(self, runner, sc):
+        self.ask()
+        self.dialog = True
+        self.event("stop")
+        self.wait(20)
+        assert b"/clear" in self.sent and b"\r" not in self.sent
+        self.sent = b""
+        runner.from_person(b"2")  # the person can answer it
+        assert self.sent == b"2"
+        self.dialog = False
+        self.wait(10)
+        assert self.sent.endswith(b"/clear\r")
+        assert Path(sc.ROOT, "log").read_text().count("BLOCKED") == 1
+
+    def test_a_clear_that_does_not_happen_is_tried_again_then_given_up(self, runner, sc):
+        self.ask()
+        self.event("stop")
+        self.wait(60)
+        assert self.sent.count(b"/clear") == 3 and runner.state == "idle"
+        assert "SELF_CLEAR_FAILED" in Path(sc.ROOT, "log").read_text() and b"resume" not in self.sent
