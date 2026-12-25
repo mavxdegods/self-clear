@@ -63,6 +63,7 @@ DEFAULTS = {
     "auto_archive": True,         # automatically archive overflow to archive.md before clearing when PLAN.md exceeds caps
     "max_plan_bytes": 16_000,     # hard cap on PLAN.md size before clearing (0 disables)
     "archive_target_bytes": 14_000,  # target size when `self-clear archive` compacts PLAN.md
+    "max_post_clear_tokens": 50_000,  # health alert if post-clear Turn-1 context exceeds this (0 disables)
     "show_plan_chars": 9000,      # how much of the plan is shown after a clear (stays under 10k hook limit)
     "show_last_seconds": 120,     # how much of the old session is shown after a clear; 0 = nothing
     "show_last_user_messages": 5, # always keep up to N most recent human messages even if older than show_last_seconds
@@ -390,11 +391,20 @@ def session_stats(transcript):
 def record_metric(cfg, cli, old_sid, new_sid, plan_path, transcript, outcome):
     """Append one JSONL record to ROOT/metrics.jsonl and return any triggered health alerts."""
     dur, t1, end_t = session_stats(transcript)
+    post_t1 = None
+    if new_sid and new_sid != old_sid:
+        new_meta = (read_json(lineage_path()).get("meta") or {}).get(new_sid) or {}
+        if new_meta.get("transcript"):
+            _, post_t1, _ = session_stats(new_meta["transcript"])
     plan_bytes = os.path.getsize(plan_path) if (plan_path and os.path.isfile(plan_path)) else None
     alerts = []
     max_b = int(cfg.get("max_plan_bytes") or 0)
     if max_b and plan_bytes is not None and plan_bytes > max_b:
         alerts.append(f"plan_bytes={plan_bytes}>{max_b}")
+    max_t1 = int(cfg.get("max_post_clear_tokens") or 0)
+    chk_t1 = post_t1 if post_t1 is not None else t1
+    if max_t1 and chk_t1 is not None and chk_t1 > max_t1:
+        alerts.append(f"{'post_clear_t1' if post_t1 is not None else 'turn1_tokens'}={chk_t1}>{max_t1}")
     if dur is not None and dur < 8.0:
         alerts.append(f"duration_min={dur}<8")
     if outcome != "SELF_CLEAR_RESUMED":
@@ -406,6 +416,7 @@ def record_metric(cfg, cli, old_sid, new_sid, plan_path, transcript, outcome):
         "new_session_id": new_sid or "",
         "duration_min": dur,
         "turn1_tokens": t1,
+        "post_clear_t1": post_t1,
         "end_tokens": end_t,
         "plan_bytes": plan_bytes,
         "outcome": outcome,
@@ -1814,12 +1825,39 @@ def show_health(argv):
             rows.append(json.loads(line))
         except ValueError:
             continue
+    cfg = config()
+    max_t1 = int(cfg.get("max_post_clear_tokens") or 0)
+    lmeta = (read_json(lineage_path()).get("meta") or {})
     recent = rows[-last_n:]
-    bad = [r for r in recent if r.get("alerts")]
-    print(f"Checked {len(recent)} recent clears ({len(bad)} with health alerts):")
+    post_t1s, bad = [], []
+    for r in recent:
+        alerts = list(r.get("alerts") or [])
+        pt1 = r.get("post_clear_t1")
+        nsid = r.get("new_session_id") or ""
+        if pt1 is None and nsid and nsid != r.get("session_id"):
+            ntx = (lmeta.get(nsid) or {}).get("transcript") or ""
+            if ntx and os.path.isfile(ntx):
+                _, pt1, _ = session_stats(ntx)
+                r["post_clear_t1"] = pt1
+        chk_t1 = pt1 if isinstance(pt1, (int, float)) else r.get("turn1_tokens")
+        if isinstance(chk_t1, (int, float)):
+            post_t1s.append(int(chk_t1))
+            if max_t1 and chk_t1 > max_t1 and not any("t1=" in a or "turn1_tokens=" in a for a in alerts):
+                alerts.append(f"{'post_clear_t1' if pt1 is not None else 'turn1_tokens'}={int(chk_t1)}>{max_t1}")
+        if alerts:
+            r["alerts"] = alerts
+            bad.append(r)
+    t1_info = (
+        f" | post-clear T1 avg={sum(post_t1s) // len(post_t1s):,} max={max(post_t1s):,}"
+        + (f" (limit {max_t1:,})" if max_t1 else "")
+        if post_t1s else ""
+    )
+    print(f"Checked {len(recent)} recent clears ({len(bad)} with health alerts){t1_info}:")
     for r in bad:
-        print(f"  - {r.get('ts')} {r.get('cli')} {str(r.get('session_id'))[:8]} "
-              f"outcome={r.get('outcome')} alerts={','.join(r.get('alerts') or [])}")
+        pt1 = r.get("post_clear_t1") or r.get("turn1_tokens")
+        t1_s = f" t1={int(pt1):,}" if isinstance(pt1, (int, float)) else ""
+        print(f"  - {r.get('ts')} {r.get('cli')} {str(r.get('session_id'))[:8]}->{str(r.get('new_session_id'))[:8]}"
+              f"{t1_s} outcome={r.get('outcome')} alerts={','.join(r.get('alerts') or [])}")
     return 1 if bad else 0
 
 

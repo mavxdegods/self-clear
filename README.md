@@ -185,6 +185,7 @@ Then work normally. The agent clears itself when context hits the clear mark or 
 | `require_filled_plan` | true | refuse to clear while a section is blank (`"none"` is valid) |
 | `auto_archive` | true | automatically archive overflow entries into `archive.md` before clearing when `PLAN.md` exceeds caps (`false` refuses instead) |
 | `max_plan_bytes` | 16000 | hard cap on `PLAN.md` before clearing (`archive` trims to `14000`) |
+| `max_post_clear_tokens` | 50000 | `self-clear health` alert threshold for post-clear Turn-1 context (`0` disables) |
 | `show_plan_chars` | 9000 | characters of `PLAN.md` injected after clear (under 10k hook limit) |
 | `show_last_seconds` | 120 | seconds of previous session restored (`0` disables) |
 | `show_last_user_messages` | 5 | verbatim human messages always preserved even if older than `show_last_seconds` |

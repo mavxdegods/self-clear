@@ -477,3 +477,25 @@ def test_cross_cli_takeover_and_trace(sc, tmp_path, capsys, monkeypatch):
     assert sc.do_trace([B[:8]]) == 0
     tr = capsys.readouterr().out
     assert f"#0 [claude] {A[:8]}" in tr and f"#1 [codex] {B[:8]}" in tr and "<-- target" in tr
+
+
+def test_health_tracks_and_alerts_on_post_clear_t1_over_50k(sc, tmp_path, capsys):
+    old_tx = tmp_path / "old.jsonl"
+    old_tx.write_text("\n".join([
+        json.dumps({"type": "assistant", "timestamp": "2026-12-25T08:00:00Z", "message": {"usage": {"input_tokens": 30000, "output_tokens": 100}}}),
+        json.dumps({"type": "assistant", "timestamp": "2026-12-25T08:20:00Z", "message": {"usage": {"input_tokens": 250000, "output_tokens": 100}}}),
+    ]) + "\n")
+    new_tx = tmp_path / "new.jsonl"
+    new_tx.write_text(json.dumps({
+        "type": "assistant", "timestamp": "2026-12-25T08:21:00Z",
+        "message": {"usage": {"input_tokens": 62000, "output_tokens": 100}},
+    }) + "\n")
+    plan = tmp_path / "PLAN.md"
+    plan.write_text("## Goal\nok\n")
+    # Record metric BEFORE new session finishes Turn 1, then register new_tx in lineage and verify `health` backfills & alerts!
+    alerts = sc.record_metric(sc.config(), "claude", A, B, str(plan), str(old_tx), "SELF_CLEAR_RESUMED")
+    assert alerts == []
+    sc.record_lineage(B, parent_sid=A, cli="claude", plan=str(plan), transcript=str(new_tx))
+    rc = sc.show_health([])
+    out = capsys.readouterr().out
+    assert rc == 1 and "post_clear_t1=62100>50000" in out and "post-clear T1 avg=62,100" in out
