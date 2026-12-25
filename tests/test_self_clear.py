@@ -5,7 +5,14 @@ from pathlib import Path
 import pytest
 
 A, B, C = "aaaa1111-session-a", "bbbb2222-session-b", "cccc3333-session-c"
-FILLED = "# PLAN\n\n## Goal\nship it\n\n## Next steps\nrun tests\n\n## Key links\nnone\n\n## Key decisions\nno new deps\n"
+FILLED = (
+    "# PLAN\n\n"
+    "## Goal\nship it\n\n"
+    "## Key decisions\nno new deps\n\n"
+    "## Do not do / rejected\nno monkey-patching\n\n"
+    "## Next steps\nrun tests\n\n"
+    "## Key links\nnone\n"
+)
 
 
 @pytest.fixture
@@ -42,13 +49,19 @@ def claude_line(second, role, content, **usage):
 @pytest.mark.parametrize("cli, source", [("claude", "clear"), ("codex", "clear"), ("agy", "")])
 def test_the_plan_and_the_chat_come_back_after_a_clear(sc, tmp_path, cli, source):
     log = tmp_path / "old.jsonl"
-    log.write_text("\n".join([claude_line(0, "user", "TOO OLD"), claude_line(200, "user", "ASKED"), claude_line(210, "assistant", "ANSWERED")]))
+    log.write_text("\n".join([
+        claude_line(0, "user", "EARLIER ORDER"),
+        claude_line(5, "assistant", "TOO OLD REPLY"),
+        claude_line(200, "user", "ASKED"),
+        claude_line(210, "assistant", "ANSWERED"),
+    ]))
     start(sc, A, cli, transcript=log)
     plan = plan_of(sc)
     plan.write_text(FILLED)
     text, data = start(sc, B, cli, source=source)
-    assert plan_of(sc) == plan and "ship it" in text and "no new deps" in text
-    assert text.index("ASKED") < text.index("ANSWERED") and "TOO OLD" not in text and "ASKED" in data["show"]
+    assert plan_of(sc) == plan and "ship it" in text and "no new deps" in text and "no monkey-patching" in text
+    assert text.index("EARLIER ORDER") < text.index("ASKED") < text.index("ANSWERED")
+    assert "TOO OLD REPLY" not in text and "ASKED" in data["show"]
 
 
 def test_a_new_process_gets_a_new_plan_and_a_resumed_session_its_old_one(sc):
@@ -114,11 +127,75 @@ def test_config_changes_marks_texts_and_sections_and_names_mistakes(sc):
 def test_clear_refuses_a_blank_plan_and_an_unwrapped_session(sc, monkeypatch):
     start(sc, A)
     monkeypatch.setattr(sc, "cli_process", lambda: ("claude", 7, True))
-    with pytest.raises(sc.Refused, match="PLAN_INCOMPLETE.*Goal, Next steps"):
+    with pytest.raises(sc.Refused, match="PLAN_INCOMPLETE.*Goal, Key decisions"):
         sc.clear("")
     plan_of(sc).write_text(FILLED)
     with pytest.raises(sc.Refused, match="NOT_WRAPPED"):
         sc.clear("")
+
+
+def test_plan_size_cap_and_archive_compacts_to_archive_md(sc, monkeypatch):
+    start(sc, A)
+    monkeypatch.setattr(sc, "cli_process", lambda: ("claude", 7, True))
+    plan = plan_of(sc)
+    big_dec = "\n".join(f"- decision {i}: " + ("x" * 120) for i in range(60))
+    extra = "\n## Old Dump\n" + ("legacy line\n" * 1500)
+    plan.write_text(
+        f"# PLAN\n\n## Goal\n{'g' * 350}\n\n## Key decisions\n{big_dec}\n\n"
+        "## Do not do / rejected\n- no dead ends\n\n## Next steps\n- ship\n\n## Key links\nnone\n" + extra
+    )
+    with pytest.raises(sc.Refused, match="PLAN_TOO_LARGE.*archive"):
+        sc.clear("")
+    before, after, arch, moved = sc.archive_plan(sc.config(), str(plan))
+    assert before > 16_000 and after <= 14_000 and moved >= 2
+    assert Path(arch).is_file() and "Old Dump" in Path(arch).read_text()
+    assert "- decision 0:" in plan.read_text()
+    assert sc.oversized(sc.config(), str(plan)) == []
+
+
+def test_subagent_guard_and_recent_user_turn_suppression(sc, tmp_path, monkeypatch):
+    log = tmp_path / f"{A}.jsonl"
+    log.write_text(claude_line(1, "assistant", "x", input_tokens=160_000))
+    start(sc, A, transcript=log)
+    plan_of(sc).write_text(FILLED)
+    monkeypatch.setattr(sc, "cli_process", lambda: ("claude", 7, True))
+    monkeypatch.setattr(sc, "tell_runner", lambda pid, event: str(tmp_path))
+
+    # Active subagent transcript (<60s old) blocks clear (unless --force) AND suppresses clear reminder
+    sub = tmp_path / A / "subagents/worker-1.jsonl"
+    sub.parent.mkdir(parents=True)
+    sub.write_text("{}\n")
+    with pytest.raises(sc.Refused, match="SUBAGENTS_ACTIVE"):
+        sc.clear("")
+    assert sc.on_tool(sc.config(), "claude", 7, payload(A, log)) is None
+    sc.clear("ok", force=True)
+    assert (tmp_path / "request").is_file()
+    sub.unlink()
+
+    # Recent human message with <2 assistant turns suppresses clear reminder; >=2 assistant turns triggers it
+    log.write_text("\n".join([claude_line(10, "user", "keep working"), claude_line(15, "assistant", "ok", input_tokens=160_000)]))
+    assert sc.on_tool(sc.config(), "claude", 7, payload(A, log)) is None
+    log.write_text("\n".join([
+        claude_line(10, "user", "keep working"),
+        claude_line(15, "assistant", "step 1", input_tokens=155_000),
+        claude_line(20, "assistant", "step 2", input_tokens=160_000),
+    ]))
+    assert (sc.on_tool(sc.config(), "claude", 7, payload(A, log)) or "").startswith("CONTEXT REMINDER")
+
+
+def test_metrics_and_health_check(sc, tmp_path):
+    plan = tmp_path / "PLAN.md"
+    plan.write_text("x" * 17_000)
+    log = tmp_path / "t.jsonl"
+    log.write_text("\n".join([claude_line(0, "assistant", "a", input_tokens=30_000), claude_line(120, "assistant", "b", input_tokens=160_000)]))
+    alerts = sc.record_metric(sc.config(), "claude", A, B, str(plan), str(log), "SELF_CLEAR_FAILED")
+    assert any("plan_bytes=" in a for a in alerts) and any("duration_min=" in a for a in alerts) and any("outcome=" in a for a in alerts)
+    assert sc.show_health([]) == 1
+    Path(sc.ROOT, "metrics.jsonl").unlink()
+    plan.write_text(FILLED)
+    log.write_text("\n".join([claude_line(0, "assistant", "a", input_tokens=30_000), claude_line(900, "assistant", "b", input_tokens=160_000)]))
+    assert sc.record_metric(sc.config(), "claude", A, B, str(plan), str(log), "SELF_CLEAR_RESUMED") == []
+    assert sc.show_health([]) == 0
 
 
 def test_clear_leaves_one_line_for_the_runner_and_a_user_message_calls_it_off(sc, tmp_path, monkeypatch):

@@ -8,9 +8,11 @@ For you:
   self-clear config [init]                    show the settings in use, or write them to a file to edit
 
 For the agent, inside a session:
-  self-clear [-m "note to my next self"]      clear when this turn ends, then resume from PLAN.md
+  self-clear [--force] [-m "note"]            clear when this turn ends, then resume from PLAN.md
   self-clear plan                             the path of this session's PLAN.md
+  self-clear archive                          move older/oversized PLAN.md entries to archive.md beside it
   self-clear context                          tokens in this session's context
+  self-clear health [--last N]                check recent clear metrics and health alerts
 """
 # How it works. A program cannot press keys in the terminal it runs in, so `run` starts the CLI inside a pseudo-terminal
 # and passes everything through. The CLI's own hooks tell it when a turn ends, a session starts and a prompt is taken, so
@@ -49,17 +51,30 @@ DEFAULTS = {
         "agy": {"save": "75%", "clear": "85%", "window": 512_000},
     },
     "remind_every": 10,           # model or tool calls between two reminders of the same kind
+    "min_turns_after_user": 2,    # suppress the clear reminder within N assistant turns of a human message
+    "subagent_active_seconds": 60,  # treat subagent transcripts modified within N seconds as active
     "plan": "{home}/plans/{project}-{session}/PLAN.md",  # also possible: "{cwd}/PLAN.md"
     "require_filled_plan": True,  # refuse to clear while a part of the plan is blank
-    "show_plan_chars": 6000,      # how much of the plan is shown after a clear
+    "max_plan_bytes": 16_000,     # hard cap on PLAN.md size before clearing (0 disables)
+    "archive_target_bytes": 14_000,  # target size when `self-clear archive` compacts PLAN.md
+    "show_plan_chars": 9000,      # how much of the plan is shown after a clear (stays under 10k hook limit)
     "show_last_seconds": 120,     # how much of the old session is shown after a clear; 0 = nothing
+    "show_last_user_messages": 5, # always keep up to N most recent human messages even if older than show_last_seconds
     "show_last_chars": 5000,
     "clear_command": "/clear",
-    "sections": {  # the parts of PLAN.md: heading, hint
-        "Goal": "what this session is for, in one or two lines",
+    "sections": {  # the parts of PLAN.md (newest first): heading, hint
+        "Goal": "what this session is for, in one line (<= 300 chars)",
+        "Key decisions": "newest first: what the user decided, in their words",
+        "Do not do / rejected": "approaches rejected by the user or proven dead ends and why",
         "Next steps": "what is done, what is in flight and where (branch, folder, output file), and the next action",
         "Key links": "files, docs, tickets: full paths or URLs",
-        "Key decisions": "what the user decided, in their words, and what was rejected and why",
+    },
+    "section_caps": {  # per-section character caps (0 or omitted = uncapped)
+        "Goal": 300,
+        "Key decisions": 4000,
+        "Do not do / rejected": 2000,
+        "Next steps": 4000,
+        "Key links": 2000,
     },
     "texts": {
         "start": "Your plan file: {plan}. It belongs to this session and stays the same after a clear. Keep every part of it "
@@ -107,13 +122,13 @@ def write(path, text):
 
 
 def config():
-    """The defaults with config.json laid over them. "sections" is replaced whole, so parts can be removed."""
+    """The defaults with config.json laid over them. "sections" and "section_caps" are replaced whole."""
     def merge(base, over, where=""):
         out = dict(base)
         for key, value in over.items():
             if key not in base:
                 raise Refused(f"SELF_CLEAR_CONFIG: unknown setting {where + key!r} in {CONFIG}")
-            deep = isinstance(base[key], dict) and key != "sections"
+            deep = isinstance(base[key], dict) and key not in ("sections", "section_caps")
             if isinstance(base[key], dict) != isinstance(value, dict):
                 raise Refused(f"SELF_CLEAR_CONFIG: {where + key!r} has the wrong type in {CONFIG}")
             out[key] = merge(base[key], value, f"{where}{key}.") if deep else value
@@ -189,6 +204,205 @@ def plan_parts(cfg, path):
 
 def blank(cfg, path):
     return [name for name, body in plan_parts(cfg, path).items() if not body]
+
+
+def oversized(cfg, path):
+    """Size-budget violations on PLAN.md (per-section caps + total max_plan_bytes)."""
+    if not os.path.exists(path):
+        return []
+    text = read(path)
+    caps = cfg.get("section_caps") or {}
+    issues = []
+    for name, body in plan_parts(cfg, path).items():
+        cap = int(caps.get(name) or 0)
+        if cap > 0 and len(body) > cap:
+            issues.append(f"{name} ({len(body)}/{cap} chars)")
+    limit = int(cfg.get("max_plan_bytes") or 0)
+    total = len(text.encode("utf-8"))
+    if limit > 0 and total > limit:
+        issues.append(f"total size ({total}/{limit} bytes)")
+    return issues
+
+
+def _trim_lines(body, cap):
+    """Keep newest lines from the top up to `cap` chars; return (kept, overflow)."""
+    if not cap or len(body) <= cap:
+        return body, ""
+    lines, kept, overflow, used = body.splitlines(), [], [], 0
+    for i, line in enumerate(lines):
+        add = len(line) + (1 if kept else 0)
+        if kept and used + add > cap:
+            overflow = lines[i:]
+            break
+        if not kept and len(line) > cap:
+            kept.append(line[:cap])
+            overflow = [line[cap:], *lines[i + 1:]]
+            break
+        kept.append(line)
+        used += add
+    return "\n".join(kept).strip(), "\n".join(overflow).strip()
+
+
+def archive_plan(cfg, path):
+    """Move older tail entries and unknown overflow sections from PLAN.md into archive.md beside it.
+    Returns (before_bytes, after_bytes, archive_path, moved_blocks)."""
+    text = read(path) if os.path.exists(path) else template(cfg)
+    before = len(text.encode("utf-8"))
+    parts = plan_parts(cfg, path)
+    caps = cfg.get("section_caps") or {}
+    archived = []
+
+    # Collect any extra top-level sections or stray text outside configured sections.
+    remainder = re.sub(r"^#\s+PLAN\s*\n?", "", text, count=1, flags=re.I | re.M)
+    for name in cfg["sections"]:
+        remainder = re.sub(rf"^##[ \t]+{re.escape(name)}[ \t]*\n(.*?)(?=^##?[ \t]|\Z)", "", remainder, flags=re.S | re.M | re.I)
+    if remainder.strip():
+        archived.append(f"### Archived extra sections\n{remainder.strip()}")
+
+    kept_parts = {}
+    for name, hint in cfg["sections"].items():
+        body = parts.get(name, "")
+        if not body:
+            kept_parts[name] = f"({hint}. Write \"none\" if there is none)"
+            continue
+        cap = int(caps.get(name) or 0)
+        kept, ov = _trim_lines(body, cap)
+        if ov:
+            archived.append(f"### Archived {name}\n{ov}")
+        kept_parts[name] = kept or "none"
+
+    def render():
+        return "# PLAN\n\n" + "\n".join(f"## {name}\n{kept_parts[name]}\n" for name in cfg["sections"])
+
+    out = render()
+    target = int(cfg.get("archive_target_bytes") or 0)
+    if target > 0:
+        for name in reversed(list(cfg["sections"])):
+            if len(out.encode("utf-8")) <= target:
+                break
+            excess = len(out.encode("utf-8")) - target + 200
+            new_cap = max(200, len(kept_parts[name]) - excess)
+            kept, ov = _trim_lines(kept_parts[name], new_cap)
+            if ov:
+                archived.append(f"### Archived {name} (size trim)\n{ov}")
+                kept_parts[name] = kept or "none"
+                out = render()
+
+    archive_path = os.path.join(os.path.dirname(path), "archive.md")
+    if archived:
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        block = f"\n\n## Archived {stamp}\n\n" + "\n\n".join(archived).strip() + "\n"
+        existing = read(archive_path) if os.path.isfile(archive_path) else "# Archived PLAN entries\n"
+        write(archive_path, existing.rstrip() + block)
+    if out != text:
+        write(path, out)
+    return before, len(out.encode("utf-8")), archive_path, len(archived)
+
+
+def active_subagents(transcript, sid, max_age=60):
+    """Return active subagent descriptions for this session (subagent transcripts modified within `max_age` seconds)."""
+    if not (transcript and sid and max_age > 0):
+        return []
+    sub_dir = os.path.join(os.path.dirname(transcript), sid, "subagents")
+    if not os.path.isdir(sub_dir):
+        return []
+    now, active = time.time(), []
+    for name in sorted(os.listdir(sub_dir)):
+        if not name.endswith(".jsonl"):
+            continue
+        p = os.path.join(sub_dir, name)
+        try:
+            age = now - os.path.getmtime(p)
+            if age <= max_age:
+                active.append(f"{name} ({int(age)}s ago)")
+        except OSError:
+            continue
+    return active
+
+
+def is_recent_user_turn(transcript, min_turns=2):
+    """True when a human user message appears in the transcript tail with fewer than `min_turns` assistant turns since it."""
+    if not (transcript and min_turns > 0):
+        return False
+    assistant_turns, seen_human = 0, False
+    for row in tail(transcript):
+        if row.get("isSidechain") or row.get("isMeta"):
+            continue
+        if (row.get("type") == "assistant" and (row.get("message") or {}).get("usage")) or row.get("type") == "PLANNER_RESPONSE":
+            assistant_turns += 1
+            if assistant_turns >= min_turns:
+                return False
+            continue
+        for who, text in said_in(row):
+            if who == "user" and text.strip() and not text.strip().startswith("<"):
+                seen_human = True
+                break
+        if seen_human:
+            break
+    return seen_human and assistant_turns < min_turns
+
+
+def session_stats(transcript):
+    """Return (duration_min, turn1_tokens, end_tokens) for a transcript."""
+    if not transcript or not os.path.isfile(transcript):
+        return None, None, None
+    first_ts = last_ts = turn1 = end_tok = None
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                stamp = row.get("timestamp") or row.get("created_at")
+                if isinstance(stamp, str):
+                    try:
+                        ts = datetime.datetime.fromisoformat(re.sub(r"\.\d+", "", stamp).replace("Z", "+00:00")).timestamp()
+                        first_ts = ts if first_ts is None else first_ts
+                        last_ts = ts
+                    except ValueError:
+                        pass
+                found = usage_in(row)
+                if found and found[0]:
+                    if turn1 is None:
+                        turn1 = found[0]
+                    end_tok = found[0]
+    except OSError:
+        return None, None, None
+    dur = round((last_ts - first_ts) / 60.0, 2) if (first_ts is not None and last_ts is not None) else None
+    return dur, turn1, end_tok
+
+
+def record_metric(cfg, cli, old_sid, new_sid, plan_path, transcript, outcome):
+    """Append one JSONL record to ROOT/metrics.jsonl and return any triggered health alerts."""
+    dur, t1, end_t = session_stats(transcript)
+    plan_bytes = os.path.getsize(plan_path) if (plan_path and os.path.isfile(plan_path)) else None
+    alerts = []
+    max_b = int(cfg.get("max_plan_bytes") or 0)
+    if max_b and plan_bytes is not None and plan_bytes > max_b:
+        alerts.append(f"plan_bytes={plan_bytes}>{max_b}")
+    if dur is not None and dur < 8.0:
+        alerts.append(f"duration_min={dur}<8")
+    if outcome != "SELF_CLEAR_RESUMED":
+        alerts.append(f"outcome={outcome}")
+    rec = {
+        "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "cli": cli,
+        "session_id": old_sid or "",
+        "new_session_id": new_sid or "",
+        "duration_min": dur,
+        "turn1_tokens": t1,
+        "end_tokens": end_t,
+        "plan_bytes": plan_bytes,
+        "outcome": outcome,
+        "alerts": alerts,
+    }
+    os.makedirs(ROOT, exist_ok=True)
+    with open(os.path.join(ROOT, "metrics.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec) + "\n")
+    return alerts
 
 
 # ---------------------------------------------------------------- transcripts
@@ -271,28 +485,48 @@ def said_in(row):
 
 
 def last_words(cfg, transcript):
-    """(all, chat only) of the last seconds of a session, oldest first. The chat goes in first; commands and results get the room it leaves."""
-    found, end = [], None
-    for row in tail(transcript) if cfg["show_last_seconds"] else ():
+    """(all, chat only) of the last seconds of a session + up to show_last_user_messages most recent human messages,
+    oldest first. Human messages and chat go in first; commands and results get the room left."""
+    seconds = int(cfg.get("show_last_seconds") or 0)
+    max_user = int(cfg.get("show_last_user_messages") or 0)
+    if not seconds and not max_user:
+        return "", ""
+    found, older_users, end = [], [], None
+    user_seen = 0
+    for row in tail(transcript):
         stamp = row.get("timestamp") or row.get("created_at")
         if not isinstance(stamp, str):
             continue
         when = datetime.datetime.fromisoformat(re.sub(r"\.\d+", "", stamp).replace("Z", "+00:00"))
-        if end and (end - when).total_seconds() > cfg["show_last_seconds"]:
+        in_window = seconds > 0 and (end is None or (end - when).total_seconds() <= seconds)
+        if not in_window and user_seen >= max_user:
             break
         for who, text in reversed(said_in(row)):
             text = re.sub(r"<system-reminder>.*?</system-reminder>", "", text, flags=re.S).strip()
-            if text and not text.startswith("<"):  # tags mark what the CLI wrote itself
-                end = end or when
-                limit = 1500 if who in ("user", "agent") else 500
-                found.append((who, f"{who}: {text[:limit]}" + (" [...]" if len(text) > limit else "")))
+            if not text or text.startswith("<"):  # tags mark what the CLI wrote itself
+                continue
+            end = end or when
+            in_window = seconds > 0 and (end - when).total_seconds() <= seconds
+            limit = 1500 if who in ("user", "agent") else 500
+            clipped = f"{text[:limit]}" + (" [...]" if len(text) > limit else "")
+            if in_window:
+                found.append((who, f"{who}: {clipped}"))
+                if who == "user":
+                    user_seen += 1
+            elif who == "user" and user_seen < max_user:
+                older_users.append(("user", f"user (earlier): {clipped}"))
+                user_seen += 1
+    combined = [*found, *older_users]  # index 0 is newest
     kept, used = {}, 0
-    for i in sorted(range(len(found)), key=lambda i: (found[i][0] not in ("user", "agent"), i)):  # i = 0 is the newest
-        if used + len(found[i][1]) <= cfg["show_last_chars"]:
-            kept[i] = found[i][1]
-            used += len(found[i][1])
+    def prio(i):
+        who = combined[i][0]
+        return (0 if who == "user" else (1 if who == "agent" else 2), i)
+    for i in sorted(range(len(combined)), key=prio):
+        if used + len(combined[i][1]) <= cfg["show_last_chars"]:
+            kept[i] = combined[i][1]
+            used += len(combined[i][1])
     order = sorted(kept, reverse=True)
-    return "\n".join(kept[i] for i in order), "\n".join(kept[i] for i in order if found[i][0] in ("user", "agent"))
+    return "\n".join(kept[i] for i in order), "\n".join(kept[i] for i in order if combined[i][0] in ("user", "agent"))
 
 
 # ---------------------------------------------------------------- hooks
@@ -379,6 +613,11 @@ def on_tool(cfg, cli, pid, payload):
             os.remove(seen_path)
         return None
     level, plan, seen = "clear" if tokens >= clear else "save", record["plan"], read_json(seen_path)
+    if level == "clear" and (
+        active_subagents(payload["transcript"], payload["sid"], int(cfg.get("subagent_active_seconds") or 0))
+        or is_recent_user_turn(payload["transcript"], int(cfg.get("min_turns_after_user") or 0))
+    ):
+        return None
     if seen.get("level") == level:
         saved = level == "save" and os.path.exists(plan) and os.path.getmtime(plan) > seen["since"]
         if saved or seen["calls"] + 1 < cfg["remind_every"]:
@@ -387,8 +626,14 @@ def on_tool(cfg, cli, pid, payload):
     since = seen["since"] if seen.get("level") == level else time.time()
     write(seen_path, json.dumps({"level": level, "calls": 0, "since": since}))
     lacks = blank(cfg, plan)
+    over = oversized(cfg, plan)
+    notes = []
+    if lacks:
+        notes.append(f"still blank: {', '.join(lacks)}")
+    if over:
+        notes.append(f"over budget: {', '.join(over)} — run `{command()} archive`")
     return fill(cfg["texts"][level], tokens=f"{tokens // 1000}k", plan=plan, command=command(),
-                blank=f" (still blank: {', '.join(lacks)})" if lacks else "")
+                blank=f" ({'; '.join(notes)})" if notes else "")
 
 
 def on_stop(cfg, cli, pid, payload):
@@ -575,6 +820,19 @@ class Runner:
 
     def finish(self, result):
         self.log(result)
+        meta_path = os.path.join(self.folder, "meta.json")
+        meta = read_json(meta_path)
+        if os.path.exists(meta_path):
+            try:
+                os.remove(meta_path)
+            except OSError:
+                pass
+        try:
+            alerts = record_metric(config(), self.cli, self.old_sid, self.sid, meta.get("plan"), meta.get("transcript"), result.split(":")[0])
+            if alerts:
+                self.log(f"SELF_CLEAR_HEALTH_ALERT: {', '.join(alerts)}")
+        except Exception:
+            pass
         back = re.sub(r"[\r\n]+", " ", self.draft).encode() + self.held  # what the person had typed, still unsent
         self.keys, self.held = ([(time.time() + 1, back)] if back and not self.retry_at else []), b""
         self.check = self.retry_at = self.blocked_since = None
@@ -656,20 +914,58 @@ def command():
     return "self-clear" if os.path.realpath(shutil.which("self-clear") or "") == ME else ME
 
 
-def clear(note):
+def clear(note, force=False):
     cfg, record = config(), current()
     plan = record["plan"]
     lacks = blank(cfg, plan) if cfg["require_filled_plan"] else []
     if lacks:
         raise Refused(f"SELF_CLEAR_PLAN_INCOMPLETE: not cleared. In {plan} fill in: {', '.join(lacks)}. Write \"none\" under a "
                       "part that has nothing, then run self-clear again.")
+    over = oversized(cfg, plan)
+    if over:
+        raise Refused(f"SELF_CLEAR_PLAN_TOO_LARGE: not cleared. {plan} exceeds its budget ({', '.join(over)}). "
+                      f"Run `{command()} archive` to move older entries to archive.md, then run self-clear again.")
+    if not force:
+        subs = active_subagents(record.get("transcript"), record.get("sid"), int(cfg.get("subagent_active_seconds") or 0))
+        if subs:
+            raise Refused(f"SELF_CLEAR_SUBAGENTS_ACTIVE: not cleared — active subagent(s): {', '.join(subs)}. "
+                          "Wait for them to finish or pass --force.")
     folder = tell_runner(record["pid"], "request")
     if not folder:
         raise Refused(f"SELF_CLEAR_NOT_WRAPPED: this session was not started with `self-clear run {record['cli']}`, so it cannot "
                       f"clear itself. The plan is complete: ask the user to type {cfg['clear_command']}; the plan comes back by itself.")
     prompt = fill(cfg["texts"]["resume"], plan=plan, note=f" My note from before the clear: {note}" if note else "")
     write(os.path.join(folder, "request"), " ".join(prompt.split()))  # one line: a line break would send half of it
+    write(os.path.join(folder, "meta.json"), json.dumps({"plan": plan, "transcript": record.get("transcript") or ""}))
     print("SELF_CLEAR_ARMED: end your turn now. The session clears when the turn ends, then resumes from " + plan)
+
+
+def show_health(argv):
+    last_n = 20
+    if len(argv) == 2 and argv[0] == "--last":
+        try:
+            last_n = int(argv[1])
+        except ValueError:
+            raise Refused("SELF_CLEAR_USAGE: --last expects an integer")
+    elif argv:
+        raise Refused("SELF_CLEAR_USAGE: use `self-clear health [--last N]`")
+    path = os.path.join(ROOT, "metrics.jsonl")
+    if not os.path.isfile(path):
+        print("No self-clear metrics recorded yet.")
+        return 0
+    rows = []
+    for line in read(path).splitlines():
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            continue
+    recent = rows[-last_n:]
+    bad = [r for r in recent if r.get("alerts")]
+    print(f"Checked {len(recent)} recent clears ({len(bad)} with health alerts):")
+    for r in bad:
+        print(f"  - {r.get('ts')} {r.get('cli')} {str(r.get('session_id'))[:8]} "
+              f"outcome={r.get('outcome')} alerts={','.join(r.get('alerts') or [])}")
+    return 1 if bad else 0
 
 
 def hooks_file(cli):
@@ -771,13 +1067,29 @@ def main(argv):
         show_config(rest)
     elif name == "plan" and not rest:
         print(current()["plan"])
+    elif name == "archive" and not rest:
+        cfg, record = config(), current()
+        before, after, arch, moved = archive_plan(cfg, record["plan"])
+        print(f"{record['plan']}: {before} -> {after} bytes ({moved} block(s) archived to {arch})")
+    elif name == "health":
+        return show_health(rest)
     elif name == "context" and not rest:
         record = current()
         tokens, window = context(record["transcript"])
         window = window or config()["marks"][record["cli"]]["window"]
         print(f"{tokens} tokens, {100 * tokens // window}% of {window}")
-    elif name == "" or (name == "-m" and len(rest) == 1 and rest[0].strip()):
-        clear(rest[0].strip() if rest else "")
+    elif name in ("", "-m", "--force"):
+        force, note, i = False, "", 0
+        while i < len(argv):
+            if argv[i] == "--force":
+                force = True
+                i += 1
+            elif argv[i] == "-m" and i + 1 < len(argv) and argv[i + 1].strip():
+                note = argv[i + 1].strip()
+                i += 2
+            else:
+                raise Refused(f"SELF_CLEAR_USAGE: do not know {' '.join(argv)!r}. A note goes after -m. See self-clear --help")
+        clear(note, force=force)
     elif name in ("-h", "--help", "help"):
         print(__doc__.strip())
     else:

@@ -47,9 +47,11 @@ and the last chat come back either way.
 |---|---|
 | `self-clear run <cli> [args]` | start a CLI that can clear itself |
 | `self-clear` | for the agent: clear when this turn ends, then resume |
-| `self-clear -m "note"` | the same, with a note added to the resume message |
+| `self-clear [--force] -m "note"` | the same, with a note (and optional `--force` to bypass subagent guard) |
 | `self-clear plan` | path of this session's `PLAN.md` |
+| `self-clear archive` | compact `PLAN.md` to <= 14 KB, moving older entries into `archive.md` beside it |
 | `self-clear context` | tokens in context |
+| `self-clear health [--last N]` | inspect recent clears (`metrics.jsonl`) and print health alerts |
 | `self-clear config` / `config init` | show the settings / write them to a file |
 | `self-clear uninstall` | remove the hooks and the skill |
 
@@ -75,12 +77,17 @@ setting that is not in the file keeps its default. Changes work at once, except 
 | `marks.<cli>.clear` | 75 / 82 / 85% | when to remind it to clear |
 | `marks.<cli>.window` | 200k / 258k / 512k | context size, used when the CLI does not report it. **Set it to 1000000 if you use a 1M Claude model** |
 | `remind_every` | 10 | tool calls between two reminders |
+| `min_turns_after_user` | 2 | suppress the clear reminder within N assistant turns of a human message |
+| `subagent_active_seconds` | 60 | treat subagent transcripts modified within N seconds as active (blocks clear + suppresses clear nag) |
 | `plan` | `{home}/plans/{project}-{session}/PLAN.md` | where plans live. `{cwd}/PLAN.md` puts it in the project, shared by every session there |
-| `sections` | Goal, Next steps, Key links, Key decisions | the parts of the plan. Your list replaces this one |
+| `sections` | Goal, Key decisions, Do not do / rejected, Next steps, Key links | the newest-first parts of the plan. Your list replaces this one |
+| `section_caps` | 300 / 4k / 2k / 4k / 2k | per-section character budgets enforced before clearing |
 | `require_filled_plan` | true | refuse to clear while a part is blank |
-| `show_plan_chars` | 6000 | how much of the plan is put back after a clear |
+| `max_plan_bytes` | 16000 | refuse to clear if `PLAN.md` exceeds this size (0 disables); `self-clear archive` trims to `archive_target_bytes` (14000) |
+| `show_plan_chars` | 9000 | how much of the plan is put back after a clear (stays under the 10k hook limit) |
 | `show_last_seconds` | 120 | how much of the old session is put back; 0 turns it off |
-| `show_last_chars` | 5000 | size limit for that. Chat goes in first, commands get the room left |
+| `show_last_user_messages` | 5 | always preserve the last N verbatim human messages even if older than `show_last_seconds` |
+| `show_last_chars` | 5000 | size limit for that. Human messages and chat go in first, commands get the room left |
 | `clear_command` | `/clear` | what is typed to clear |
 | `texts.*` | | every message the agent gets: `start`, `restored`, `last`, `shown`, `save`, `clear`, `resume`, `cancelled` |
 
@@ -122,9 +129,12 @@ The log is `~/.self-clear/log`.
 | `SELF_CLEAR_NOT_WRAPPED` | the CLI was not started with `self-clear run` |
 | `SELF_CLEAR_NO_SESSION` | the hooks did not run: install them, trust them in Codex, start the CLI again |
 | `SELF_CLEAR_PLAN_INCOMPLETE` | a part of the plan is blank; "none" is a valid answer |
+| `SELF_CLEAR_PLAN_TOO_LARGE` | `PLAN.md` or a section exceeds its size cap; run `self-clear archive` |
+| `SELF_CLEAR_SUBAGENTS_ACTIVE` | live subagent transcripts were modified recently; wait for them or pass `--force` |
 | `SELF_CLEAR_BLOCKED` | a dialog is open; close it and the clear goes on |
 | `SELF_CLEAR_FAILED` | the CLI did not start a new session |
 | `SELF_CLEAR_RESUME_FAILED` | it cleared, but the resume prompt was not taken: type "resume from PLAN.md" with its path |
+| `SELF_CLEAR_HEALTH_ALERT` | recorded in `log` and `metrics.jsonl` when a clear had oversized plan, `< 8 min` duration, or non-resumed outcome |
 
 If you pass your own `--settings` to Claude Code, self-clear does not add its permission rules, so Claude may ask before it
 edits the plan or runs `self-clear`.

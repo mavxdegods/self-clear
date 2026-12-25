@@ -1,22 +1,31 @@
 ---
 name: self-clear
-description: "Clear your own session and resume by yourself from PLAN.md. Use when your context is getting full, when a task ends and the next one is unrelated, or when the user asks you to clear or save tokens."
+description: "Clear your own session and resume by yourself from a bounded PLAN.md. Use when your context is getting full, when a task ends and the next one is unrelated, or when the user asks you to clear or save tokens."
 ---
 
 # Self-clear
 
-You may clear your own session. It only works if your plan lets a session with no memory carry on.
+You may clear your own session. It only works if your plan stays concise and lets a session with no memory carry on.
 
-1. **Check.** `self-clear context` shows how full your context is. Never clear in the middle of a conversation or while a
-   question to the user is open.
-2. **Save.** `self-clear plan` prints the path of your `PLAN.md`. Bring every part up to date, for a reader who has seen nothing:
-   the next action, everything in flight with its branch, folder and output file, full paths and URLs, and what the user decided
-   or forbade, in their words. Background commands may not report back after a clear, so write down where their result lands.
-   Write "none" under a part that has nothing.
-3. **Clear.** Run `self-clear` as the last command of your turn, then end the turn. `self-clear -m "..."` adds a short note to
-   the resume message. It does not replace the plan.
-4. **Resume.** You then get a message naming your `PLAN.md`. Read the file, check what was in flight, take the next action, and
-   tell the user in one line that you cleared.
+1. **Check.** `self-clear context` shows how full your context is. Never clear in the middle of a conversation, while a
+   question to the user is open, or while subagents are still running. Also keep large search/command outputs out of
+   main context (save big dumps to disk and summarize) to avoid rapid context thrashing.
+2. **Save (bounded <= 14 KB).** `self-clear plan` prints the path of your `PLAN.md`. Bring all five newest-first parts up
+   to date for a reader who has seen nothing:
+   - **Goal** (<= 300 chars): one-line session goal.
+   - **Key decisions** (<= 4,000 chars, newest first): what the user decided, in their words.
+   - **Do not do / rejected** (<= 2,000 chars): approaches rejected by the user or proven dead ends and why.
+   - **Next steps** (<= 4,000 chars): what is done, what is in flight (branch, folder, PID, output file), and the next action.
+   - **Key links** (<= 2,000 chars): full paths and URLs.
+   Write `"none"` under a part that has nothing. If `PLAN.md` exceeds its size cap (16 KB total or any section cap), run
+   `self-clear archive` to move older/superseded entries to `archive.md` right beside `PLAN.md` so 100% of `PLAN.md`
+   restores with zero silent truncation.
+3. **Clear.** Run `self-clear` as the last command of your turn, then end the turn. `self-clear -m "..."` adds a short note
+   to the resume message (it does not replace the plan). `self-clear` refuses with `SELF_CLEAR_SUBAGENTS_ACTIVE` if live
+   subagents are running (wait for them, or pass `--force` only if intentional).
+4. **Resume.** Your bounded `PLAN.md` plus the last 2 minutes of chat and the user's last 5 verbatim messages come back
+   automatically. Read the plan, check what was in flight, take the next action, and tell the user in one line that you
+   cleared.
 
-If it answers `SELF_CLEAR_NOT_WRAPPED`, you cannot clear yourself in this session. Ask the user to type `/clear`; the plan comes
-back by itself.
+If it answers `SELF_CLEAR_NOT_WRAPPED`, you cannot clear yourself in this session. Ask the user to type `/clear`; the plan
+comes back by itself. Use `self-clear health` to inspect recent clear metrics and alerts.
