@@ -225,6 +225,16 @@ def test_savings_computes_real_transcript_metrics_across_clis(sc, tmp_path, caps
     assert "[claude]" in txt and "Projected self-clear @ 40%" in txt
 
 
+def test_estimate_savings_works_without_transcripts(sc, capsys):
+    res = sc.estimate_savings(turns=5000, cli="claude", clear_pct=40)
+    assert res["saved_pct"] > 30 and res["saved_cache_read_pct"] > 45 and res["saved_usd"] > 0
+    assert sc.show_estimate(["--turns", "5000", "--cli", "claude", "--clear", "40%"]) == 0
+    txt = capsys.readouterr().out
+    assert "Estimated savings:" in txt and "Opus 5.6" in txt
+    assert sc.show_estimate(["--turns", "2000", "--cli", "codex", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["cli"] == "codex"
+
+
 def test_clear_leaves_one_line_for_the_runner_and_a_user_message_calls_it_off(sc, tmp_path, monkeypatch):
     start(sc, A)
     plan_of(sc).write_text(FILLED)

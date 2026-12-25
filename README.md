@@ -57,11 +57,17 @@ Measured on **481 real production coding sessions (110,485 turns over 3 days)** 
 
 *(On flat-rate subscriptions like Claude Max, ChatGPT, or Gemini Team, the same **32–46%** reduction translates directly into lower 5-hour and weekly quota burn—more work before hitting rate limits.)*
 
-Run `self-clear savings` at any time to compute these exact numbers from **your own local transcripts**:
+Run `self-clear savings` on **your own local transcripts** (or `self-clear estimate` for an instant what-if calculation without transcripts—even before installing):
 
 ```bash
-self-clear savings              # last 14 days across Claude Code, Codex, and agy
-self-clear savings --days 30    # custom window (add --json for scripts)
+# Measure your actual last 14 days of Claude Code / Codex / agy logs:
+self-clear savings              # or --days 30 / --json
+
+# Instant what-if estimate (no transcripts needed):
+self-clear estimate --turns 5000 --cli claude --clear 40
+
+# Try right now without installing:
+curl -sL https://raw.githubusercontent.com/mavxdegods/self-clear/main/self-clear | python3 - savings --days 7
 ```
 
 ## How it works
@@ -114,6 +120,7 @@ Then work normally. The agent clears itself when context hits the clear mark or 
 | `self-clear archive` | compact `PLAN.md` to <= 14 KB, moving older entries into `archive.md` beside it |
 | `self-clear context` | tokens currently in context |
 | `self-clear savings [--days N] [--cli CLI]` | quantify real token, quota %, and API-equivalent `$` savings from your transcripts |
+| `self-clear estimate [--turns N] [--cli CLI]` | instant what-if savings estimate (works without transcripts or installing) |
 | `self-clear health [--last N]` | inspect recent clears (`metrics.jsonl`) and surface health alerts |
 | `self-clear config` / `config init` | show settings / write `~/.self-clear/config.json` |
 | `self-clear uninstall` | remove hooks and skill |

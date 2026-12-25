@@ -13,6 +13,7 @@ For the agent, inside a session:
   self-clear archive                          move older/oversized PLAN.md entries to archive.md beside it
   self-clear context                          tokens in this session's context
   self-clear savings [--days N] [--cli CLI]   quantify real token & cost savings from your session logs
+  self-clear estimate [--turns N] [--cli CLI] instant what-if savings estimate (no transcripts needed)
   self-clear health [--last N]                check recent clear metrics and health alerts
 """
 # How it works. A program cannot press keys in the terminal it runs in, so `run` starts the CLI inside a pseudo-terminal
@@ -26,7 +27,7 @@ import datetime, errno, fcntl, glob, hashlib, json, os, pty, re, select, shutil,
 ROOT = os.path.expanduser(os.environ.get("SELF_CLEAR_HOME") or "~/.self-clear")
 STATE = os.path.join(ROOT, "state")
 CONFIG = os.path.join(ROOT, "config.json")
-ME = os.path.realpath(__file__)
+ME = os.path.realpath(__file__) if "__file__" in globals() else "self-clear"
 TAIL_BYTES = 4_000_000  # read from the end of a transcript
 
 CLIS = {
@@ -1013,21 +1014,99 @@ def _simulate_policy(turns, delta, out_per_turn, base_ctx, clear_ctx, compact_to
     return {"clears": clears, "cache_read": int(cr), "cache_write": int(cw), "output": int(out_tot), "cost_usd": round(cost, 2)}
 
 
-def compute_savings(cfg, days=14, cli_filter=None):
+def estimate_savings(turns=2000, cli="claude", window=None, clear_pct=40, base_tokens=45_000,
+                     growth_per_turn=2_000, output_per_turn=1_000):
+    """Instantly estimate token, quota %, and API-equivalent $ savings for any workload (no transcripts required)."""
+    if cli not in RATES_PER_M:
+        raise Refused(f"SELF_CLEAR_UNKNOWN_CLI: {cli}; use {', '.join(RATES_PER_M)}")
+    rates = RATES_PER_M[cli]
+    default_win = {"claude": 1_000_000, "codex": 475_000, "agy": 512_000}[cli]
+    win = int(window or default_win)
+    clear_at = max(base_tokens + growth_per_turn, int(win * (clear_pct / 100.0)))
+    no_clear = _simulate_policy(turns, growth_per_turn, output_per_turn, max(base_tokens, 60_000),
+                                int(win * 0.90), compact_to=int(win * 0.20), rates=rates)
+    cleared = _simulate_policy(turns, growth_per_turn, output_per_turn, base_tokens, clear_at, rates=rates)
+    saved_usd = max(0.0, no_clear["cost_usd"] - cleared["cost_usd"])
+    saved_pct = round(100.0 * (1.0 - cleared["cost_usd"] / no_clear["cost_usd"]), 1) if no_clear["cost_usd"] > 0 else 0.0
+    saved_cr = max(0, no_clear["cache_read"] - cleared["cache_read"])
+    saved_cr_pct = round(100.0 * (1.0 - cleared["cache_read"] / no_clear["cache_read"]), 1) if no_clear["cache_read"] > 0 else 0.0
+    return {
+        "cli": cli,
+        "turns": turns,
+        "window": win,
+        "clear_pct": clear_pct,
+        "base_tokens": base_tokens,
+        "growth_per_turn": growth_per_turn,
+        "output_per_turn": output_per_turn,
+        "rate_label": rates["label"],
+        "no_clear": no_clear,
+        "with_self_clear": cleared,
+        "saved_cache_read": saved_cr,
+        "saved_cache_read_pct": saved_cr_pct,
+        "saved_usd": round(saved_usd, 2),
+        "saved_pct": saved_pct,
+    }
+
+
+def show_estimate(argv):
+    turns, cli, window, clear_pct, base_tokens, growth, out_tok, as_json = 2000, "claude", None, 40, 45_000, 2_000, 1_000, False
+    i = 0
+    while i < len(argv):
+        flag = argv[i]
+        if flag == "--json":
+            as_json = True
+            i += 1
+        elif i + 1 < len(argv) and flag in ("--turns", "--window", "--clear", "--base", "--growth", "--output", "--cli"):
+            val = argv[i + 1]
+            if flag == "--cli":
+                cli = val
+            else:
+                try:
+                    num = int(val.rstrip("%"))
+                except ValueError:
+                    raise Refused(f"SELF_CLEAR_USAGE: {flag} expects an integer")
+                if flag == "--turns": turns = num
+                elif flag == "--window": window = num
+                elif flag == "--clear": clear_pct = num
+                elif flag == "--base": base_tokens = num
+                elif flag == "--growth": growth = num
+                elif flag == "--output": out_tok = num
+            i += 2
+        else:
+            raise Refused("SELF_CLEAR_USAGE: use `self-clear estimate [--turns N] [--cli claude|codex|agy] [--clear 40] [--growth 2000] [--json]`")
+    res = estimate_savings(turns=turns, cli=cli, window=window, clear_pct=clear_pct,
+                           base_tokens=base_tokens, growth_per_turn=growth, output_per_turn=out_tok)
+    if as_json:
+        print(json.dumps(res, indent=2))
+        return 0
+    nc, sc = res["no_clear"], res["with_self_clear"]
+    print(f"self-clear quick estimate [{res['cli']}] — {res['turns']} turns, {res['window'] // 1000}k window, "
+          f"+{res['growth_per_turn'] / 1000:.1f}k/turn, {res['rate_label']}")
+    print(f"  No self-clear (auto-compact 90%->20%):  {nc['cache_read'] / 1e6:7.1f}M cache_read  ~${nc['cost_usd']:7.2f}  ({nc['clears']} compactions)")
+    print(f"  With self-clear @ {res['clear_pct']}% ({res['base_tokens'] // 1000}k base):    {sc['cache_read'] / 1e6:7.1f}M cache_read  ~${sc['cost_usd']:7.2f}  ({sc['clears']} clears)")
+    print(f"  Estimated savings:                      -{res['saved_cache_read_pct']:.1f}% cache_read · -{res['saved_pct']:.1f}% cost/quota (~${res['saved_usd']:.2f} API-equiv)")
+    return 0
+
+
+def compute_savings(cfg, days=14, cli_filter=None, max_sessions=120):
     """Measure real token usage across recent transcripts and estimate savings vs. no self-clear."""
     cutoff = time.time() - days * 86400
     clis = [cli_filter] if cli_filter else list(CLIS)
     results = {}
     for cli in clis:
         sessions = []
-        for path in sorted(_transcript_globs(cli), key=os.path.getmtime, reverse=True):
-            try:
-                if os.path.getmtime(path) < cutoff:
-                    continue
-            except OSError:
-                continue
+        candidates = []
+        for path in _transcript_globs(cli):
             if "/subagents/" in path:
                 continue
+            try:
+                mt = os.path.getmtime(path)
+                if mt >= cutoff:
+                    candidates.append((mt, path))
+            except OSError:
+                continue
+        candidates.sort(reverse=True)
+        for _, path in candidates[:max_sessions]:
             turns = []
             try:
                 with open(path, encoding="utf-8", errors="replace") as f:
@@ -1284,6 +1363,8 @@ def main(argv):
         return show_health(rest)
     elif name == "savings":
         return show_savings(rest)
+    elif name == "estimate":
+        return show_estimate(rest)
     elif name == "context" and not rest:
         record = current()
         tokens, window = context(record["transcript"])
