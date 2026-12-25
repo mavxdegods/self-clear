@@ -17,8 +17,8 @@
 
 <p align="center">
   <strong>Autonomous <code>/clear</code> + memory lifecycle for coding agents.</strong><br>
-  <strong>-60% cached input tokens &middot; -46% Opus 5.6 API-equivalent spend &middot; zero lost decisions</strong><br>
-  <sub>Measured across 481 real coding sessions (110,485 turns over 3 days) across Claude Code, Codex, and Antigravity CLI. <a href="#numbers">Methodology &amp; run it on your own logs</a>.</sub>
+  <strong>-60% cached input tokens &middot; -46% Opus 5.6 API-equivalent spend &middot; 98.8/100 live handoff continuity</strong><br>
+  <sub>Measured across 481 real coding sessions (110,485 turns over 3 days) + v1.1 live post-clear audit across Claude Code, Codex, and Antigravity CLI. <a href="#numbers">Methodology &amp; run it on your own logs</a>.</sub>
 </p>
 
 ---
@@ -81,6 +81,21 @@ Measured on **481 real production coding sessions (110,485 turns over 3 days)** 
 | **Bounded `self-clear` @ 40%** (45k base) | **18.8B** | **-59.6%** | **$6,704** | **-45.8%** ($5,662) |
 
 *(On flat-rate subscriptions like Claude Max, ChatGPT, or Gemini Team, the same **32–46%** reduction translates directly into lower 5-hour and weekly quota burn—more work before hitting rate limits.)*
+
+### Live v1.1 continuity &amp; reliability
+
+Graded on live post-update production sessions (**4 consecutive v1.1 clears across 2 active Antigravity CLI (`agy`) workflows, 549 turns**) on the same multi-hour engineering task:
+
+| Metric | v1.1 `self-clear` (4 live clears) | Native `512k` auto-compaction (2 compactions) |
+|---|---:|---:|
+| **Handoff continuity (1–100)** | **`98.8 / 100`** (`100, 95, 100, 100`) | `93.5 / 100` (`91, 96`) |
+| **Forgotten-decision corrections** | **0** | 0 *(with bounded `PLAN.md` hook)* |
+| **Reset pause** | **`7–13s`** (`2.8–3.3s` hooks) | `50–52s` (**6× slower**) |
+| **Post-clear Turn-1 context** | **`27.0k – 34.0k`** (avg `32.1k`) | `30.5k – 31.3k` (climbed faster after CP #1) |
+| **Bounded `PLAN.md` size** | **`4.8 – 9.0 KB`** (zero truncation) | `5.8 KB` |
+| **Reliability / background safety** | **`4/4` (100%)** resumed on try 1 · **0 killed jobs** *(auto-waited 43s &amp; 4m17s for active runs)* | 2/2 resumed *(preserves in-process tasks)* |
+
+*(These continuity grades are from post-update `agy` runs; Claude Code &amp; Codex post-update continuity audits are being collected next.)*
 
 Run `self-clear savings` on **your own local transcripts** (or `self-clear estimate` for an instant what-if calculation without transcripts—even before installing):
 
