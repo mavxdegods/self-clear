@@ -198,6 +198,33 @@ def test_metrics_and_health_check(sc, tmp_path):
     assert sc.show_health([]) == 0
 
 
+def test_savings_computes_real_transcript_metrics_across_clis(sc, tmp_path, capsys):
+    # Create synthetic transcripts for claude and agy inside isolated HOME
+    claude_log = tmp_path / ".claude/projects/demo/s1.jsonl"
+    claude_log.parent.mkdir(parents=True)
+    claude_log.write_text("\n".join(
+        json.dumps({"type": "assistant", "message": {"usage": {
+            "input_tokens": 50, "cache_creation_input_tokens": 2000,
+            "cache_read_input_tokens": 40_000 + i * 5_000, "output_tokens": 500,
+        }}}) for i in range(40)
+    ))
+    agy_log = tmp_path / ".gemini/antigravity-cli/brain/a1/.system_generated/logs/transcript.jsonl"
+    agy_log.parent.mkdir(parents=True)
+    agy_log.write_text("\n".join(
+        json.dumps({"step_index": i, "type": "PLANNER_RESPONSE",
+                    "input_tokens": 1000, "cache_read_tokens": 30_000 + i * 4_000, "output_tokens": 400})
+        for i in range(20)
+    ))
+    assert sc.show_savings(["--days", "30", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert set(out["clis"]) == {"claude", "agy"}
+    assert out["clis"]["claude"]["turns"] == 40 and out["clis"]["agy"]["turns"] == 20
+    assert out["clis"]["claude"]["projected_clear_40pct"]["saved_pct"] > 0
+    assert sc.show_savings(["--days", "30", "--cli", "claude"]) == 0
+    txt = capsys.readouterr().out
+    assert "[claude]" in txt and "Projected self-clear @ 40%" in txt
+
+
 def test_clear_leaves_one_line_for_the_runner_and_a_user_message_calls_it_off(sc, tmp_path, monkeypatch):
     start(sc, A)
     plan_of(sc).write_text(FILLED)

@@ -3,14 +3,46 @@
 Lets a coding agent clear its own session and carry on by itself. Works with **Claude Code**, **Codex** and **Antigravity
 CLI (`agy`)**, in any terminal.
 
-Long sessions get slow and expensive, and automatic compaction decides for you what is forgotten. With self-clear the agent
-keeps a `PLAN.md`, gets a reminder when its context fills up, runs `/clear` on itself at a good moment, and resumes from the
-plan.
+## The problem: context rot and quadratic token burn
+
+Long coding-agent sessions degrade in **both quality and cost** long before the advertised context limit is reached:
+
+1. **Performance drops as context fills up ("context rot").** Advertised 200k–1M token windows do not mean flat accuracy
+   across the window. Peer-reviewed studies consistently show steep degradation as input length grows:
+   - [**Lost in the Middle: How Language Models Use Long Contexts**](https://arxiv.org/abs/2307.03172) (Liu et al., TACL 2024) —
+     accuracy follows a U-shaped curve, degrading sharply when relevant details sit in the middle of a long context.
+   - [**RULER: What's the Real Context Size of Your Long-Context Language Models?**](https://arxiv.org/abs/2404.06654) (Hsieh et al.,
+     NVIDIA, 2024) — half of models advertising 32k+ windows failed to hold satisfactory performance at 32k on multi-hop tracing
+     and aggregation tasks, despite passing naive needle-in-a-haystack tests.
+   - [**NoLiMa: Long-Context Evaluation Beyond Literal Matching**](https://arxiv.org/abs/2502.05167) (Modarressi et al., 2025) —
+     when literal keyword overlap is removed, 11 of 13 tested 128k+ models dropped below **50% of their short-context accuracy**
+     by just 32k tokens.
+   - [**Context Rot: How Increasing Input Tokens Impacts LLM Performance**](https://research.trychroma.com/context-rot) (Hong,
+     Troynikov & Huber, Chroma Research, 2025) — every one of 18 evaluated frontier models degraded monotonically as input length
+     increased, even on simple tasks well below the context ceiling.
+   - [**Context Length Alone Hurts LLM Performance Despite Perfect Retrieval**](https://arxiv.org/abs/2510.05381) (Du, Peng et al.,
+     2025) — even when retrieval is made 100% perfect and distractors are stripped or masked, task performance still drops
+     **13.9% to 85%** purely from longer input length.
+
+2. **Cost and quota burn grow quadratically ($O(N^2)$).** Every tool call re-sends the entire prior conversation as cached input.
+   Letting a session ride to 80–95% before auto-compaction re-reads hundreds of thousands of stale tokens on every single step—and
+   when auto-compaction finally triggers, **it** decides what to throw away.
+
+3. **Real data.** Measured across 482 real coding sessions (111,000+ turns across Claude Code, Codex, and agy over 3 days),
+   clearing cleanly at 40–60% into a bounded `PLAN.md` cuts cached input tokens by **38–60%** and API-equivalent spend (or
+   subscription 5-hour/weekly quota burn) by **29–52%** compared to riding to auto-compaction. Run `self-clear savings` to
+   measure your own real transcripts.
+
+## How self-clear solves it
+
+With self-clear the agent maintains a bounded `PLAN.md` (with `Key decisions` and `Do not do / rejected`), gets a reminder as
+context fills up, runs `/clear` on itself at a clean stopping point, and resumes automatically with its plan and the last 2
+minutes of conversation (+ your last 5 verbatim messages).
 
 ```
 context fills up ─► reminder: update PLAN.md ─► reminder: clear when it suits you
                                                           │ agent runs `self-clear`, ends its turn
-new session ◄─ plan + last 2 minutes of chat put back ◄─ /clear typed for it
+new session ◄─ bounded plan + last 2 min & 5 user msgs ◄─ /clear typed for it
       └─► "resume from PLAN.md" typed for it ─► work goes on
 ```
 
@@ -51,6 +83,7 @@ and the last chat come back either way.
 | `self-clear plan` | path of this session's `PLAN.md` |
 | `self-clear archive` | compact `PLAN.md` to <= 14 KB, moving older entries into `archive.md` beside it |
 | `self-clear context` | tokens in context |
+| `self-clear savings [--days N] [--cli CLI]` | quantify actual token, quota %, and API-equivalent `$` savings from your real transcripts |
 | `self-clear health [--last N]` | inspect recent clears (`metrics.jsonl`) and print health alerts |
 | `self-clear config` / `config init` | show the settings / write them to a file |
 | `self-clear uninstall` | remove the hooks and the skill |

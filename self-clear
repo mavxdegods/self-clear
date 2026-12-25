@@ -12,6 +12,7 @@ For the agent, inside a session:
   self-clear plan                             the path of this session's PLAN.md
   self-clear archive                          move older/oversized PLAN.md entries to archive.md beside it
   self-clear context                          tokens in this session's context
+  self-clear savings [--days N] [--cli CLI]   quantify real token & cost savings from your session logs
   self-clear health [--last N]                check recent clear metrics and health alerts
 """
 # How it works. A program cannot press keys in the terminal it runs in, so `run` starts the CLI inside a pseudo-terminal
@@ -20,7 +21,7 @@ For the agent, inside a session:
 # `run`: then you type /clear yourself, and the plan still comes back.
 #
 # A new CLI is one entry in CLIS, one in EVENTS, its line format in usage_in() and said_in(), and DEFAULTS["marks"].
-import datetime, errno, fcntl, hashlib, json, os, pty, re, select, shutil, signal, subprocess, sys, termios, time, tty
+import datetime, errno, fcntl, glob, hashlib, json, os, pty, re, select, shutil, signal, subprocess, sys, termios, time, tty
 
 ROOT = os.path.expanduser(os.environ.get("SELF_CLEAR_HOME") or "~/.self-clear")
 STATE = os.path.join(ROOT, "state")
@@ -940,6 +941,214 @@ def clear(note, force=False):
     print("SELF_CLEAR_ARMED: end your turn now. The session clears when the turn ends, then resumes from " + plan)
 
 
+# API-equivalent list pricing ($ per 1M tokens) for estimating savings from real transcripts.
+# Clearly an API-equivalent estimate; on subscription plans the same % applies to 5-hour/weekly quota burn.
+RATES_PER_M = {
+    "claude": {"cache_read": 0.50, "cache_write": 6.25, "input": 5.00, "output": 25.00, "label": "$5/$25 (Opus API list)"},
+    "codex": {"cache_read": 0.25, "cache_write": 2.50, "input": 2.50, "output": 10.00, "label": "$2.50/$10 (API list)"},
+    "agy": {"cache_read": 0.25, "cache_write": 2.50, "input": 2.50, "output": 15.00, "label": "$2.50/$15 (API list)"},
+}
+
+
+def _transcript_globs(cli):
+    if cli == "claude":
+        base = os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
+        return glob.glob(os.path.join(base, "projects", "*", "*.jsonl"))
+    if cli == "codex":
+        base = os.path.expanduser(os.environ.get("CODEX_HOME") or "~/.codex")
+        return glob.glob(os.path.join(base, "sessions", "*", "*", "*", "rollout-*.jsonl"))
+    if cli == "agy":
+        base = os.path.expanduser("~/.gemini/antigravity-cli/brain")
+        return glob.glob(os.path.join(base, "*", ".system_generated", "logs", "transcript.jsonl"))
+    return []
+
+
+def _turn_tokens(row):
+    """(input_new, cache_write, cache_read, output, total_ctx, reported_window) for one model turn, or None."""
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    if row.get("type") == "assistant" and not row.get("isSidechain"):
+        u = (row.get("message") or {}).get("usage") or {}
+        inp = int(u.get("input_tokens") or 0)
+        cw = int(u.get("cache_creation_input_tokens") or 0)
+        cr = int(u.get("cache_read_input_tokens") or 0)
+        out = int(u.get("output_tokens") or 0)
+        ctx = inp + cw + cr + out
+        return (inp, cw, cr, out, ctx, 0) if ctx else None
+    info = payload.get("info") if payload.get("type") == "token_count" else None
+    if info and info.get("last_token_usage"):
+        u = info["last_token_usage"]
+        inp = int(u.get("input_tokens") or 0)
+        cr = int(u.get("cached_input_tokens") or 0)
+        out = int(u.get("output_tokens") or 0)
+        tot = int(u.get("total_tokens") or (inp + out))
+        win = int(info.get("model_context_window") or 0)
+        non_cached = max(0, inp - cr)
+        return (non_cached, 0, cr, out, tot, win) if tot else None
+    if "step_index" in row and row.get("type") == "PLANNER_RESPONSE":
+        inp = int(row.get("input_tokens") or 0)
+        cr = int(row.get("cache_read_tokens") or 0)
+        out = int(row.get("output_tokens") or 0)
+        ctx = inp + cr + out
+        return (inp, 0, cr, out, ctx, 0) if ctx else None
+    return None
+
+
+def _simulate_policy(turns, delta, out_per_turn, base_ctx, clear_ctx, compact_to=None, rates=None):
+    """Counterfactual simulation of a workload of `turns` model calls with growth `delta`/turn."""
+    ctx = float(base_ctx)
+    clears = 0
+    cw = float(base_ctx)
+    cr = 0.0
+    out_tot = 0.0
+    for _ in range(turns):
+        if ctx >= clear_ctx:
+            clears += 1
+            ctx = float(compact_to if compact_to is not None else base_ctx)
+            cw += ctx
+        cr += ctx
+        cw += delta
+        out_tot += out_per_turn
+        ctx += delta
+    cost = (cw / 1e6) * rates["cache_write"] + (cr / 1e6) * rates["cache_read"] + (out_tot / 1e6) * rates["output"]
+    return {"clears": clears, "cache_read": int(cr), "cache_write": int(cw), "output": int(out_tot), "cost_usd": round(cost, 2)}
+
+
+def compute_savings(cfg, days=14, cli_filter=None):
+    """Measure real token usage across recent transcripts and estimate savings vs. no self-clear."""
+    cutoff = time.time() - days * 86400
+    clis = [cli_filter] if cli_filter else list(CLIS)
+    results = {}
+    for cli in clis:
+        sessions = []
+        for path in sorted(_transcript_globs(cli), key=os.path.getmtime, reverse=True):
+            try:
+                if os.path.getmtime(path) < cutoff:
+                    continue
+            except OSError:
+                continue
+            if "/subagents/" in path:
+                continue
+            turns = []
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        if not any(k in line for k in ('"usage"', '"token_count"', '"PLANNER_RESPONSE"')):
+                            continue
+                        try:
+                            row = json.loads(line)
+                        except ValueError:
+                            continue
+                        if isinstance(row, dict):
+                            t = _turn_tokens(row)
+                            if t:
+                                turns.append(t)
+            except OSError:
+                continue
+            if len(turns) >= 5:
+                sessions.append(turns)
+        if not sessions:
+            continue
+        tot_turns = sum(len(s) for s in sessions)
+        tot_inp = sum(t[0] for s in sessions for t in s)
+        tot_cw = sum(t[1] for s in sessions for t in s)
+        tot_cr = sum(t[2] for s in sessions for t in s)
+        tot_out = sum(t[3] for s in sessions for t in s)
+        avg_t1 = sum(s[0][4] for s in sessions) / len(sessions)
+        avg_peak = sum(max(t[4] for t in s) for s in sessions) / len(sessions)
+        deltas = [(max(t[4] for t in s) - s[0][4]) / max(1, len(s) - 1) for s in sessions if max(t[4] for t in s) > s[0][4]]
+        avg_delta = (sum(deltas) / len(deltas)) if deltas else 2000.0
+        avg_out = tot_out / max(1, tot_turns)
+
+        rates = RATES_PER_M[cli]
+        actual_cost = (
+            (tot_inp / 1e6) * rates["input"]
+            + (tot_cw / 1e6) * rates["cache_write"]
+            + (tot_cr / 1e6) * rates["cache_read"]
+            + (tot_out / 1e6) * rates["output"]
+        )
+        marks = cfg["marks"][cli]
+        reported_wins = [t[5] for s in sessions for t in s if t[5] > 0]
+        max_peak = max(max(t[4] for t in s) for s in sessions)
+        inferred = 1_000_000 if (cli == "claude" and max_peak > 250_000) else max(reported_wins or [0])
+        window = max(int(marks["window"]), inferred, int(max_peak * 1.05))
+        no_clear = _simulate_policy(tot_turns, avg_delta, avg_out, max(avg_t1, 40_000), int(window * 0.90), compact_to=int(window * 0.20), rates=rates)
+        clear_60 = _simulate_policy(tot_turns, avg_delta, avg_out, min(avg_t1, 45_000), int(window * 0.60), rates=rates)
+        clear_40 = _simulate_policy(tot_turns, avg_delta, avg_out, min(avg_t1, 45_000), int(window * 0.40), rates=rates)
+        actual_saved_usd = max(0.0, no_clear["cost_usd"] - actual_cost)
+        actual_saved_pct = round(100.0 * (1.0 - actual_cost / no_clear["cost_usd"]), 1) if no_clear["cost_usd"] > 0 else 0.0
+        results[cli] = {
+            "sessions": len(sessions),
+            "turns": tot_turns,
+            "avg_turn1_tokens": int(avg_t1),
+            "avg_peak_tokens": int(avg_peak),
+            "avg_growth_per_turn": int(avg_delta),
+            "window_assumed": window,
+            "rate_label": rates["label"],
+            "actual": {
+                "cache_read": tot_cr,
+                "cache_write": tot_cw,
+                "output": tot_out,
+                "cost_usd": round(actual_cost, 2),
+                "saved_vs_no_clear_usd": round(actual_saved_usd, 2),
+                "saved_vs_no_clear_pct": actual_saved_pct,
+            },
+            "no_clear_baseline": no_clear,
+            "projected_clear_60pct": {
+                **clear_60,
+                "saved_usd": round(max(0.0, no_clear["cost_usd"] - clear_60["cost_usd"]), 2),
+                "saved_pct": round(100.0 * (1.0 - clear_60["cost_usd"] / no_clear["cost_usd"]), 1) if no_clear["cost_usd"] > 0 else 0.0,
+            },
+            "projected_clear_40pct": {
+                **clear_40,
+                "saved_usd": round(max(0.0, no_clear["cost_usd"] - clear_40["cost_usd"]), 2),
+                "saved_pct": round(100.0 * (1.0 - clear_40["cost_usd"] / no_clear["cost_usd"]), 1) if no_clear["cost_usd"] > 0 else 0.0,
+            },
+        }
+    return results
+
+
+def show_savings(argv):
+    days, cli_filter, as_json, i = 14, None, False, 0
+    while i < len(argv):
+        if argv[i] == "--days" and i + 1 < len(argv):
+            try:
+                days = int(argv[i + 1])
+            except ValueError:
+                raise Refused("SELF_CLEAR_USAGE: --days expects an integer")
+            i += 2
+        elif argv[i] == "--cli" and i + 1 < len(argv):
+            if argv[i + 1] not in CLIS:
+                raise Refused(f"SELF_CLEAR_UNKNOWN_CLI: {argv[i + 1]}; use {', '.join(CLIS)}")
+            cli_filter = argv[i + 1]
+            i += 2
+        elif argv[i] == "--json":
+            as_json = True
+            i += 1
+        else:
+            raise Refused("SELF_CLEAR_USAGE: use `self-clear savings [--days N] [--cli claude|codex|agy] [--json]`")
+    data = compute_savings(config(), days=days, cli_filter=cli_filter)
+    if as_json:
+        print(json.dumps({"days": days, "clis": data}, indent=2))
+        return 0
+    if not data:
+        print(f"No sessions with >= 5 turns found in the last {days} days.")
+        return 0
+    print(f"self-clear savings report (real transcripts, last {days} days)")
+    print("Note: USD figures use API-equivalent list rates; on subscriptions the same % applies to quota burn.\n")
+    for cli, r in data.items():
+        act, base, p60, p40 = r["actual"], r["no_clear_baseline"], r["projected_clear_60pct"], r["projected_clear_40pct"]
+        print(f"[{cli}] {r['sessions']} sessions, {r['turns']} turns | avg turn-1 {r['avg_turn1_tokens'] // 1000}k, "
+              f"peak {r['avg_peak_tokens'] // 1000}k, +{r['avg_growth_per_turn'] / 1000:.1f}k/turn | {r['rate_label']}")
+        print(f"  No self-clear (auto-compact 90%->20%):  {base['cache_read'] / 1e6:7.1f}M cache_read  ~${base['cost_usd']:7.2f}")
+        print(f"  Your actual transcripts:                {act['cache_read'] / 1e6:7.1f}M cache_read  ~${act['cost_usd']:7.2f}  "
+              f"(saved {act['saved_vs_no_clear_pct']:+.1f}% / ~${act['saved_vs_no_clear_usd']:.2f})")
+        print(f"  Projected self-clear @ 60% (45k base):  {p60['cache_read'] / 1e6:7.1f}M cache_read  ~${p60['cost_usd']:7.2f}  "
+              f"(saves {p60['saved_pct']:.1f}% / ~${p60['saved_usd']:.2f})")
+        print(f"  Projected self-clear @ 40% (45k base):  {p40['cache_read'] / 1e6:7.1f}M cache_read  ~${p40['cost_usd']:7.2f}  "
+              f"(saves {p40['saved_pct']:.1f}% / ~${p40['saved_usd']:.2f})\n")
+    return 0
+
+
 def show_health(argv):
     last_n = 20
     if len(argv) == 2 and argv[0] == "--last":
@@ -1073,6 +1282,8 @@ def main(argv):
         print(f"{record['plan']}: {before} -> {after} bytes ({moved} block(s) archived to {arch})")
     elif name == "health":
         return show_health(rest)
+    elif name == "savings":
+        return show_savings(rest)
     elif name == "context" and not rest:
         record = current()
         tokens, window = context(record["transcript"])
