@@ -16,10 +16,26 @@
 </p>
 
 <p align="center">
-  <strong>Autonomous <code>/clear</code> for coding agents.</strong><br>
+  <strong>Autonomous <code>/clear</code> + memory lifecycle for coding agents.</strong><br>
   <strong>-60% cached input tokens &middot; -46% Opus 5.6 API-equivalent spend &middot; zero lost decisions</strong><br>
   <sub>Measured across 481 real coding sessions (110,485 turns over 3 days) across Claude Code, Codex, and Antigravity CLI. <a href="#numbers">Methodology &amp; run it on your own logs</a>.</sub>
 </p>
+
+---
+
+## What's built in
+
+One zero-dependency Python file covering the full coding-agent context lifecycle:
+
+| Feature | What it does |
+|---|---|
+| **Autonomous `/clear` + resume** | Hook-driven PTY wrapper for **Claude Code**, **Codex**, and **Antigravity CLI (`agy`)** — clears at your target mark and resumes automatically without screen scraping. |
+| **Bounded `PLAN.md` + auto-archive** | 5 newest-first sections (`Goal`, `Key decisions`, `Do not do / rejected`, `Next steps`, `Key links`) capped at 16 KB. Overflow auto-archives losslessly into `archive.md` at **$0 LLM cost**. |
+| **Deterministic entity anchors** | Extracts touched file paths, URLs/ticket IDs, commit SHAs, and recent errors directly from the transcript before every clear (zero LLM calls) so exact identifiers never drop. |
+| **Last 2 min + last 5 user msgs** | Restores the tail of the previous session alongside your last 5 verbatim messages even if the agent ran tools for minutes after you spoke. |
+| **SQLite FTS5 recall + opt-in auto-recall** | Instant BM25 search (`self-clear recall "topic"`) across all past `PLAN.md` and `archive.md` files via stdlib `sqlite3`, plus opt-in `auto_recall_chars` on user prompts (deduped per session). |
+| **Real-data `savings` & `estimate`** | Quantify exact tokens, quota %, and Opus 5.6 API-equivalent `$` saved on your real transcripts (`self-clear savings`) or run instant what-if math (`self-clear estimate`). |
+| **Safety guards & health alerts** | Pauses while you are typing, never answers open dialogs, restores unsent drafts, blocks clearing while subagents run (`--force` to override), and logs `metrics.jsonl` / `self-clear health`. |
 
 ---
 

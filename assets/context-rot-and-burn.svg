@@ -1,140 +1,120 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 470" width="1120" height="470">
   <defs>
-    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#090D16"/>
-      <stop offset="100%" stop-color="#0D1424"/>
+    <linearGradient id="gGray" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#A1A1AA" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#A1A1AA" stop-opacity="0.02"/>
     </linearGradient>
-    <linearGradient id="dropGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.24"/>
-      <stop offset="100%" stop-color="#F43F5E" stop-opacity="0.03"/>
-    </linearGradient>
-    <linearGradient id="medianGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#F43F5E" stop-opacity="0.30"/>
-      <stop offset="100%" stop-color="#F43F5E" stop-opacity="0.02"/>
+    <linearGradient id="gRed" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#EF4444" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#EF4444" stop-opacity="0.02"/>
     </linearGradient>
   </defs>
 
-  <rect width="1120" height="470" rx="20" fill="url(#bg2)"/>
-  <rect x="1" y="1" width="1118" height="468" rx="19" fill="none" stroke="#1E293B" stroke-width="1.5"/>
+  <rect width="1120" height="470" rx="14" fill="#060608"/>
+  <rect x="1" y="1" width="1118" height="468" rx="13" fill="none" stroke="#27272A" stroke-width="1.2"/>
 
   <!-- Header -->
-  <text x="36" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#F8FAFC">Why clearing early beats waiting for auto-compaction</text>
-  <text x="36" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" fill="#94A3B8">Peer-reviewed long-context degradation (left) and quadratic cumulative token burn (right)</text>
+  <text x="36" y="42" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="17" font-weight="700" fill="#FAFAFA">// why clearing early beats auto-compaction</text>
+  <text x="36" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#71717A">peer-reviewed context rot (left) · quadratic O(N^2) cumulative spend (right)</text>
 
-  <!-- LEFT CARD: Context Rot -->
+  <!-- LEFT CARD -->
   <g transform="translate(36, 86)">
-    <rect x="0" y="0" width="512" height="352" rx="14" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
-    <text x="22" y="32" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="14" font-weight="700" fill="#F1F5F9">1. Context Rot: reasoning accuracy drops with length</text>
-    <text x="22" y="51" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11.5" fill="#64748B">NoLiMa (arXiv:2502.05167) · Du et al. (arXiv:2510.05381) · Chroma (2025)</text>
+    <rect x="0" y="0" width="512" height="352" rx="10" fill="#0B0B0D" stroke="#27272A" stroke-width="1"/>
+    <text x="20" y="30" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#E4E4E7">01. context_rot: accuracy vs. input length</text>
+    <text x="20" y="49" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#71717A">NoLiMa (2502.05167) · Du et al. (2510.05381) · Chroma (2025)</text>
 
-    <!-- Plot: x=54..486 (432px), y=80..272 (192px) -->
     <!-- Grid -->
-    <line x1="54" y1="80" x2="486" y2="80" stroke="#1E293B" stroke-width="1"/>
-    <line x1="54" y1="128" x2="486" y2="128" stroke="#1E293B" stroke-width="1" stroke-dasharray="3 4"/>
-    <line x1="54" y1="176" x2="486" y2="176" stroke="#334155" stroke-width="1" stroke-dasharray="4 4"/>
-    <line x1="54" y1="224" x2="486" y2="224" stroke="#1E293B" stroke-width="1" stroke-dasharray="3 4"/>
-    <line x1="54" y1="272" x2="486" y2="272" stroke="#334155" stroke-width="1.2"/>
+    <line x1="54" y1="80" x2="486" y2="80" stroke="#1F1F23" stroke-width="1"/>
+    <line x1="54" y1="128" x2="486" y2="128" stroke="#1F1F23" stroke-width="1" stroke-dasharray="3 4"/>
+    <line x1="54" y1="176" x2="486" y2="176" stroke="#3F3F46" stroke-width="1" stroke-dasharray="4 4"/>
+    <line x1="54" y1="224" x2="486" y2="224" stroke="#1F1F23" stroke-width="1" stroke-dasharray="3 4"/>
+    <line x1="54" y1="272" x2="486" y2="272" stroke="#3F3F46" stroke-width="1.2"/>
 
-    <!-- 50% threshold highlight -->
-    <text x="484" y="170" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" fill="#FB7185">50% baseline accuracy</text>
+    <text x="484" y="170" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" fill="#71717A">50% threshold</text>
 
     <!-- Y labels -->
-    <text x="46" y="84" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">100%</text>
-    <text x="46" y="132" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">75%</text>
-    <text x="46" y="180" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">50%</text>
-    <text x="46" y="228" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">25%</text>
-    <text x="46" y="276" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">0%</text>
+    <text x="46" y="84" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">100%</text>
+    <text x="46" y="132" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">75%</text>
+    <text x="46" y="180" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">50%</text>
+    <text x="46" y="228" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">25%</text>
+    <text x="46" y="276" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">0%</text>
 
     <!-- X labels -->
-    <text x="64" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">&lt;1k</text>
-    <text x="166" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">4k</text>
-    <text x="268" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">8k</text>
-    <text x="370" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">16k</text>
-    <text x="472" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">32k</text>
+    <text x="64" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">&lt;1k</text>
+    <text x="166" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">4k</text>
+    <text x="268" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">8k</text>
+    <text x="370" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">16k</text>
+    <text x="472" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">32k</text>
 
-    <!-- Top frontier model (GPT-4o in NoLiMa: 99.3% -> 94% -> 88% -> 79% -> 69.7%) -->
-    <path d="M 64 81 C 115 86, 140 92, 166 94 C 215 99, 240 105, 268 109 C 318 117, 344 123, 370 126 C 415 132, 445 135, 472 138 L 472 272 L 64 272 Z" fill="url(#dropGrad)"/>
-    <path d="M 64 81 C 115 86, 140 92, 166 94 C 215 99, 240 105, 268 109 C 318 117, 344 123, 370 126 C 415 132, 445 135, 472 138" fill="none" stroke="#F59E0B" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- Top frontier model -->
+    <path d="M 64 81 C 115 86, 140 92, 166 94 C 215 99, 240 105, 268 109 C 318 117, 344 123, 370 126 C 415 132, 445 135, 472 138 L 472 272 L 64 272 Z" fill="url(#gGray)"/>
+    <path d="M 64 81 C 115 86, 140 92, 166 94 C 215 99, 240 105, 268 109 C 318 117, 344 123, 370 126 C 415 132, 445 135, 472 138" fill="none" stroke="#E4E4E7" stroke-width="2.2" stroke-linecap="round"/>
 
-    <!-- Median of 13 tested 128k+ models (NoLiMa: ~92% -> 76% -> 64% -> 52% -> ~41%; 11/13 drop below 50% at 32k) -->
-    <path d="M 64 95 C 115 112, 140 122, 166 130 C 215 144, 240 151, 268 158 C 318 170, 344 176, 370 182 C 415 190, 445 195, 472 199 L 472 272 L 64 272 Z" fill="url(#medianGrad)"/>
-    <path d="M 64 95 C 115 112, 140 122, 166 130 C 215 144, 240 151, 268 158 C 318 170, 344 176, 370 182 C 415 190, 445 195, 472 199" fill="none" stroke="#F43F5E" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- Median of 13 128k+ models -->
+    <path d="M 64 95 C 115 112, 140 122, 166 130 C 215 144, 240 151, 268 158 C 318 170, 344 176, 370 182 C 415 190, 445 195, 472 199 L 472 272 L 64 272 Z" fill="url(#gRed)"/>
+    <path d="M 64 95 C 115 112, 140 122, 166 130 C 215 144, 240 151, 268 158 C 318 170, 344 176, 370 182 C 415 190, 445 195, 472 199" fill="none" stroke="#EF4444" stroke-width="2.2" stroke-linecap="round"/>
 
-    <!-- Data points -->
-    <circle cx="64" cy="81" r="4" fill="#F59E0B" stroke="#0F172A" stroke-width="1.5"/>
-    <circle cx="472" cy="138" r="4" fill="#F59E0B" stroke="#0F172A" stroke-width="1.5"/>
-    <circle cx="64" cy="95" r="4" fill="#F43F5E" stroke="#0F172A" stroke-width="1.5"/>
-    <circle cx="472" cy="199" r="4" fill="#F43F5E" stroke="#0F172A" stroke-width="1.5"/>
+    <circle cx="64" cy="81" r="3.8" fill="#FAFAFA" stroke="#0B0B0D" stroke-width="1.5"/>
+    <circle cx="472" cy="138" r="3.8" fill="#FAFAFA" stroke="#0B0B0D" stroke-width="1.5"/>
+    <circle cx="64" cy="95" r="3.8" fill="#EF4444" stroke="#0B0B0D" stroke-width="1.5"/>
+    <circle cx="472" cy="199" r="3.8" fill="#EF4444" stroke="#0B0B0D" stroke-width="1.5"/>
 
-    <!-- Inline point labels -->
-    <text x="76" y="75" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#FCD34D">99.3%</text>
-    <text x="472" y="118" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#FCD34D">69.7% (-30 pts)</text>
-    <text x="472" y="218" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#FDA4AF">11/13 models &lt;50%</text>
+    <text x="76" y="75" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#FAFAFA">99.3%</text>
+    <text x="472" y="118" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#E4E4E7">69.7% (-30 pts)</text>
+    <text x="472" y="218" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#FCA5A5">11/13 models &lt;50%</text>
 
     <!-- Legend -->
-    <line x1="22" y1="324" x2="40" y2="324" stroke="#F59E0B" stroke-width="2.5" stroke-linecap="round"/>
-    <text x="48" y="328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" fill="#CBD5E1">Best tested model (NoLiMa)</text>
-    <line x1="234" y1="324" x2="252" y2="324" stroke="#F43F5E" stroke-width="2.5" stroke-linecap="round"/>
-    <text x="260" y="328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" fill="#CBD5E1">128k+ model median (11/13 &lt;50%)</text>
+    <line x1="20" y1="324" x2="36" y2="324" stroke="#E4E4E7" stroke-width="2.2"/>
+    <text x="44" y="328" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#A1A1AA">best model (NoLiMa)</text>
+    <line x1="214" y1="324" x2="230" y2="324" stroke="#EF4444" stroke-width="2.2"/>
+    <text x="238" y="328" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#A1A1AA">128k+ median (11/13 &lt;50%)</text>
   </g>
 
-  <!-- RIGHT CARD: Cumulative Cost Scaling -->
+  <!-- RIGHT CARD -->
   <g transform="translate(572, 86)">
-    <rect x="0" y="0" width="512" height="352" rx="14" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
-    <text x="22" y="32" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="14" font-weight="700" fill="#F1F5F9">2. Cumulative spend: quadratic O(N²) vs. linear O(N)</text>
-    <text x="22" y="51" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11.5" fill="#64748B">Opus 5.6 API-equiv ($4/$20, $0.20 cache read, $5 cache write) · 82.7k real turns</text>
+    <rect x="0" y="0" width="512" height="352" rx="10" fill="#0B0B0D" stroke="#27272A" stroke-width="1"/>
+    <text x="20" y="30" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" fill="#E4E4E7">02. spend: O(N^2) vs. linear O(N)</text>
+    <text x="20" y="49" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#71717A">Opus 5.6 ($4/$20, $0.20 read, $5 write) · 82.7k turns</text>
 
-    <!-- Plot: x=62..486 (424px), y=80..272 (192px) -->
-    <line x1="62" y1="80" x2="486" y2="80" stroke="#1E293B" stroke-width="1"/>
-    <line x1="62" y1="128" x2="486" y2="128" stroke="#1E293B" stroke-width="1" stroke-dasharray="3 4"/>
-    <line x1="62" y1="176" x2="486" y2="176" stroke="#1E293B" stroke-width="1" stroke-dasharray="3 4"/>
-    <line x1="62" y1="224" x2="486" y2="224" stroke="#1E293B" stroke-width="1" stroke-dasharray="3 4"/>
-    <line x1="62" y1="272" x2="486" y2="272" stroke="#334155" stroke-width="1.2"/>
+    <line x1="62" y1="80" x2="486" y2="80" stroke="#1F1F23" stroke-width="1"/>
+    <line x1="62" y1="128" x2="486" y2="128" stroke="#1F1F23" stroke-width="1" stroke-dasharray="3 4"/>
+    <line x1="62" y1="176" x2="486" y2="176" stroke="#1F1F23" stroke-width="1" stroke-dasharray="3 4"/>
+    <line x1="62" y1="224" x2="486" y2="224" stroke="#1F1F23" stroke-width="1" stroke-dasharray="3 4"/>
+    <line x1="62" y1="272" x2="486" y2="272" stroke="#3F3F46" stroke-width="1.2"/>
 
-    <!-- Y labels ($0 to $14k) -->
-    <text x="54" y="84" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">$14k</text>
-    <text x="54" y="132" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">$10.5k</text>
-    <text x="54" y="180" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">$7k</text>
-    <text x="54" y="228" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">$3.5k</text>
-    <text x="54" y="276" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">$0</text>
+    <text x="54" y="84" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">$14k</text>
+    <text x="54" y="132" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">$10.5k</text>
+    <text x="54" y="180" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">$7k</text>
+    <text x="54" y="228" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">$3.5k</text>
+    <text x="54" y="276" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">$0</text>
 
-    <!-- X labels -->
-    <text x="62" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">0</text>
-    <text x="164" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">20k</text>
-    <text x="266" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">40k</text>
-    <text x="366" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">60k</text>
-    <text x="484" y="292" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">82.7k turns</text>
+    <text x="62" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">0</text>
+    <text x="164" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">20k</text>
+    <text x="266" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">40k</text>
+    <text x="366" y="292" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">60k</text>
+    <text x="484" y="292" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">82.7k turns</text>
 
-    <!-- Savings gap shading between No self-clear ($12,365 -> y=102) and self-clear @ 40% ($6,704 -> y=180) -->
-    <path d="M 62 272 Q 274 202, 474 102 L 474 180 L 62 272 Z" fill="#10B981" fill-opacity="0.11"/>
+    <path d="M 62 272 Q 274 202, 474 102 L 474 180 L 62 272 Z" fill="#4ADE80" fill-opacity="0.09"/>
+    <path d="M 62 272 Q 260 206, 474 102" fill="none" stroke="#A1A1AA" stroke-width="2.2" stroke-dasharray="5 4" stroke-linecap="round"/>
+    <path d="M 62 272 L 474 157" fill="none" stroke="#D4D4D8" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M 62 272 L 474 180" fill="none" stroke="#4ADE80" stroke-width="2.6" stroke-linecap="round"/>
 
-    <!-- No self-clear curve: $0 -> $12,365 (y=102) -->
-    <path d="M 62 272 Q 260 206, 474 102" fill="none" stroke="#F43F5E" stroke-width="2.6" stroke-linecap="round"/>
-    <!-- self-clear @ 60%: $0 -> $8,367 (y=157) -->
-    <path d="M 62 272 L 474 157" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-dasharray="6 4" stroke-linecap="round"/>
-    <!-- self-clear @ 40%: $0 -> $6,704 (y=180) -->
-    <path d="M 62 272 L 474 180" fill="none" stroke="#10B981" stroke-width="2.8" stroke-linecap="round"/>
+    <circle cx="474" cy="102" r="3.8" fill="#EF4444" stroke="#0B0B0D" stroke-width="1.5"/>
+    <circle cx="474" cy="157" r="3.5" fill="#D4D4D8" stroke="#0B0B0D" stroke-width="1.5"/>
+    <circle cx="474" cy="180" r="4" fill="#4ADE80" stroke="#0B0B0D" stroke-width="1.5"/>
 
-    <!-- End dots -->
-    <circle cx="474" cy="102" r="4" fill="#F43F5E" stroke="#0F172A" stroke-width="1.5"/>
-    <circle cx="474" cy="157" r="4" fill="#38BDF8" stroke="#0F172A" stroke-width="1.5"/>
-    <circle cx="474" cy="180" r="4.5" fill="#10B981" stroke="#0F172A" stroke-width="1.5"/>
+    <text x="466" y="92" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#A1A1AA">$12,365</text>
+    <text x="466" y="144" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#D4D4D8">$8,367 (-32%)</text>
+    <text x="466" y="202" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#4ADE80">$6,704 (-46%)</text>
 
-    <!-- Direct value labels -->
-    <text x="466" y="92" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#FDA4AF">$12,365</text>
-    <text x="466" y="144" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#7DD3FC">$8,367 (-32%)</text>
-    <text x="466" y="202" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#6EE7B7">$6,704 (-46%)</text>
+    <rect x="104" y="92" width="166" height="24" rx="5" fill="#0A1F12" stroke="#22C55E" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="187" y="108" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#4ADE80">saved $5,662 (-45.8%)</text>
 
-    <!-- Floating Savings badge in clean upper-left space -->
-    <rect x="116" y="92" width="154" height="26" rx="13" fill="#06281E" stroke="#10B981" stroke-opacity="0.65" stroke-width="1"/>
-    <text x="193" y="109" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" font-weight="700" fill="#34D399">Saves $5,662 (-45.8%)</text>
-
-    <!-- Legend -->
-    <line x1="22" y1="324" x2="38" y2="324" stroke="#F43F5E" stroke-width="2.5" stroke-linecap="round"/>
-    <text x="44" y="328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" fill="#CBD5E1">No self-clear</text>
-    <line x1="142" y1="324" x2="158" y2="324" stroke="#38BDF8" stroke-width="2.2" stroke-dasharray="5 3" stroke-linecap="round"/>
-    <text x="164" y="328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" fill="#CBD5E1">self-clear @ 60%</text>
-    <line x1="286" y1="324" x2="302" y2="324" stroke="#10B981" stroke-width="2.6" stroke-linecap="round"/>
-    <text x="308" y="328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" fill="#CBD5E1">self-clear @ 40%</text>
+    <line x1="20" y1="324" x2="36" y2="324" stroke="#A1A1AA" stroke-width="2" stroke-dasharray="4 3"/>
+    <text x="42" y="328" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#A1A1AA">no clear</text>
+    <line x1="120" y1="324" x2="136" y2="324" stroke="#D4D4D8" stroke-width="1.8"/>
+    <text x="142" y="328" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#A1A1AA">clear @ 60%</text>
+    <line x1="242" y1="324" x2="258" y2="324" stroke="#4ADE80" stroke-width="2.4"/>
+    <text x="264" y="328" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#E4E4E7">clear @ 40%</text>
   </g>
 </svg>

@@ -1,136 +1,114 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" width="1120" height="460">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#090D16"/>
-      <stop offset="55%" stop-color="#0D1320"/>
-      <stop offset="100%" stop-color="#0A101D"/>
-    </linearGradient>
-    <radialGradient id="glowEmerald" cx="76%" cy="35%" r="42%">
-      <stop offset="0%" stop-color="#10B981" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="glowRose" cx="85%" cy="18%" r="32%">
-      <stop offset="0%" stop-color="#F43F5E" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#F43F5E" stop-opacity="0"/>
-    </radialGradient>
     <linearGradient id="roseArea" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#F43F5E" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#F43F5E" stop-opacity="0.02"/>
+      <stop offset="0%" stop-color="#71717A" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#71717A" stop-opacity="0.02"/>
     </linearGradient>
-    <linearGradient id="emeraldArea" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#10B981" stop-opacity="0.38"/>
-      <stop offset="100%" stop-color="#10B981" stop-opacity="0.04"/>
+    <linearGradient id="greenArea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4ADE80" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#4ADE80" stop-opacity="0.02"/>
     </linearGradient>
-    <linearGradient id="accentGrad" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#34D399"/>
-      <stop offset="100%" stop-color="#38BDF8"/>
-    </linearGradient>
-    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
-      <circle cx="2" cy="2" r="1" fill="#334155" fill-opacity="0.35"/>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#18181B" stroke-width="1"/>
     </pattern>
   </defs>
 
-  <!-- Canvas -->
-  <rect width="1120" height="460" rx="20" fill="url(#bg)"/>
-  <rect width="1120" height="460" rx="20" fill="url(#dots)"/>
-  <rect width="1120" height="460" rx="20" fill="url(#glowEmerald)"/>
-  <rect width="1120" height="460" rx="20" fill="url(#glowRose)"/>
-  <rect x="1" y="1" width="1118" height="458" rx="19" fill="none" stroke="#1E293B" stroke-width="1.5"/>
+  <!-- Pure black terminal canvas -->
+  <rect width="1120" height="460" rx="14" fill="#060608"/>
+  <rect width="1120" height="460" rx="14" fill="url(#grid)"/>
+  <rect x="1" y="1" width="1118" height="458" rx="13" fill="none" stroke="#27272A" stroke-width="1.2"/>
 
-  <!-- Top pill badge -->
-  <rect x="48" y="42" width="346" height="28" rx="14" fill="#111827" stroke="#1F2937" stroke-width="1"/>
-  <circle cx="66" cy="56" r="4" fill="#10B981"/>
-  <text x="80" y="60.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" letter-spacing="1.1" fill="#CBD5E1">CLAUDE CODE · CODEX · ANTIGRAVITY CLI</text>
+  <!-- Top terminal status bar -->
+  <rect x="44" y="38" width="388" height="28" rx="6" fill="#0F0F12" stroke="#27272A" stroke-width="1"/>
+  <circle cx="60" cy="52" r="3.5" fill="#4ADE80"/>
+  <text x="74" y="56" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" fill="#A1A1AA">$ self-clear  //  claude · codex · agy</text>
 
-  <!-- Hero Headline -->
-  <text x="48" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" letter-spacing="-1.2" fill="#F8FAFC">Clear early.</text>
-  <text x="48" y="178" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" letter-spacing="-1.2" fill="url(#accentGrad)">Stay sharp. Spend half.</text>
+  <!-- Monospaced Headline -->
+  <text x="44" y="124" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, Monaco, Consolas, monospace" font-size="38" font-weight="800" letter-spacing="-1.2" fill="#FAFAFA">Clear early.</text>
+  <text x="44" y="170" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, Monaco, Consolas, monospace" font-size="38" font-weight="800" letter-spacing="-1.2" fill="#A1A1AA">Stay sharp. Spend half.</text>
 
   <!-- Subtitle -->
-  <text x="48" y="218" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#94A3B8">Autonomous /clear for coding agents — resets context into a</text>
-  <text x="48" y="242" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#94A3B8">bounded PLAN.md before context rot and O(N²) burn take over.</text>
+  <text x="44" y="210" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, Monaco, Consolas, monospace" font-size="13.5" fill="#71717A">Autonomous /clear + bounded PLAN.md + auto-archive +</text>
+  <text x="44" y="232" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, Monaco, Consolas, monospace" font-size="13.5" fill="#71717A">entity anchors + SQLite FTS5 recall. Zero dependencies.</text>
 
-  <!-- KPI Cards -->
-  <g transform="translate(48, 286)">
-    <!-- KPI 1 -->
-    <rect x="0" y="0" width="166" height="122" rx="14" fill="#0F172A" fill-opacity="0.92" stroke="#1E293B" stroke-width="1"/>
-    <text x="18" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="34" font-weight="800" letter-spacing="-1" fill="#34D399">-60%</text>
-    <text x="18" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#E2E8F0">cached input</text>
-    <text x="18" y="94" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748B">46.6B → 18.8B tokens</text>
-    <text x="18" y="109" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569">at 40% clear mark</text>
+  <!-- KPI Stat Boxes -->
+  <g transform="translate(44, 278)">
+    <!-- Box 1 -->
+    <rect x="0" y="0" width="166" height="134" rx="8" fill="#0C0C0E" stroke="#27272A" stroke-width="1"/>
+    <text x="16" y="24" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#52525B">CACHE_READ</text>
+    <text x="16" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="34" font-weight="800" fill="#4ADE80">-60%</text>
+    <text x="16" y="92" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#D4D4D8">46.6B → 18.8B</text>
+    <text x="16" y="112" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#71717A">at 40% clear mark</text>
 
-    <!-- KPI 2 -->
-    <rect x="180" y="0" width="166" height="122" rx="14" fill="#0F172A" fill-opacity="0.92" stroke="#1E293B" stroke-width="1"/>
-    <text x="198" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="34" font-weight="800" letter-spacing="-1" fill="#38BDF8">-46%</text>
-    <text x="198" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#E2E8F0">Opus 5.6 cost</text>
-    <text x="198" y="94" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748B">$12,365 → $6,704</text>
-    <text x="198" y="109" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569">same % on quota burn</text>
+    <!-- Box 2 -->
+    <rect x="180" y="0" width="166" height="134" rx="8" fill="#0C0C0E" stroke="#27272A" stroke-width="1"/>
+    <text x="196" y="24" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#52525B">OPUS_5.6_EQUIV</text>
+    <text x="196" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="34" font-weight="800" fill="#FAFAFA">-46%</text>
+    <text x="196" y="92" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#D4D4D8">$12.4k → $6.7k</text>
+    <text x="196" y="112" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#71717A">same % on quota</text>
 
-    <!-- KPI 3 -->
-    <rect x="360" y="0" width="152" height="122" rx="14" fill="#0F172A" fill-opacity="0.92" stroke="#1E293B" stroke-width="1"/>
-    <text x="378" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="34" font-weight="800" letter-spacing="-1" fill="#F8FAFC">1 file</text>
-    <text x="378" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#E2E8F0">zero deps</text>
-    <text x="378" y="94" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748B">Python 3.9+ stdlib</text>
-    <text x="378" y="109" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569">macOS &amp; Linux</text>
+    <!-- Box 3 -->
+    <rect x="360" y="0" width="156" height="134" rx="8" fill="#0C0C0E" stroke="#27272A" stroke-width="1"/>
+    <text x="376" y="24" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#52525B">RUNTIME</text>
+    <text x="376" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="32" font-weight="800" fill="#E4E4E7">1 file</text>
+    <text x="376" y="92" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#D4D4D8">Python stdlib</text>
+    <text x="376" y="112" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#71717A">SQLite FTS5 + PTY</text>
   </g>
 
-  <!-- Right Panel: Live Context Curve Card -->
-  <g transform="translate(592, 42)">
-    <rect x="0" y="0" width="480" height="366" rx="16" fill="#0F172A" fill-opacity="0.92" stroke="#1E293B" stroke-width="1.2"/>
-    <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#F1F5F9">Context window over a long coding session</text>
-    <text x="24" y="54" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748B">Shaded area = cumulative cached input tokens re-read across turns</text>
+  <!-- Right Panel: Monochrome Terminal Chart -->
+  <g transform="translate(588, 38)">
+    <rect x="0" y="0" width="488" height="374" rx="10" fill="#0B0B0D" stroke="#27272A" stroke-width="1"/>
+    <!-- Window chrome -->
+    <line x1="0" y1="36" x2="488" y2="36" stroke="#1F1F23" stroke-width="1"/>
+    <circle cx="18" cy="18" r="4" fill="#27272A"/>
+    <circle cx="32" cy="18" r="4" fill="#27272A"/>
+    <circle cx="46" cy="18" r="4" fill="#27272A"/>
+    <text x="64" y="22" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" fill="#A1A1AA">context_window.trace — cached input area</text>
 
-    <!-- Plot area: x=48..452 (404px), y=82..298 (216px) -->
-    <!-- Danger zone (60-100%) -->
-    <rect x="48" y="82" width="404" height="86" fill="#F43F5E" fill-opacity="0.06"/>
-    <text x="58" y="99" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="10" font-weight="600" letter-spacing="0.6" fill="#FB7185">CONTEXT ROT ZONE (60–100%)</text>
+    <!-- Plot: x=50..462 (412px), y=66..298 (232px) -->
+    <!-- Rot zone (60-100%) -->
+    <rect x="50" y="66" width="412" height="92" fill="#18181B" fill-opacity="0.7"/>
+    <text x="60" y="83" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#71717A">[CONTEXT_ROT_ZONE &gt;60%]</text>
 
-    <!-- Sweet spot zone (0-45%) -->
-    <rect x="48" y="201" width="404" height="97" fill="#10B981" fill-opacity="0.05"/>
-
-    <!-- Horizontal grid lines -->
-    <line x1="48" y1="82" x2="452" y2="82" stroke="#1E293B" stroke-width="1"/>
-    <line x1="48" y1="136" x2="452" y2="136" stroke="#1E293B" stroke-width="1" stroke-dasharray="3 4"/>
-    <line x1="48" y1="190" x2="452" y2="190" stroke="#1E293B" stroke-width="1" stroke-dasharray="3 4"/>
-    <line x1="48" y1="244" x2="452" y2="244" stroke="#1E293B" stroke-width="1" stroke-dasharray="3 4"/>
-    <line x1="48" y1="298" x2="452" y2="298" stroke="#334155" stroke-width="1.2"/>
+    <!-- Grid -->
+    <line x1="50" y1="66" x2="462" y2="66" stroke="#1F1F23" stroke-width="1"/>
+    <line x1="50" y1="124" x2="462" y2="124" stroke="#1F1F23" stroke-width="1" stroke-dasharray="3 4"/>
+    <line x1="50" y1="182" x2="462" y2="182" stroke="#1F1F23" stroke-width="1" stroke-dasharray="3 4"/>
+    <line x1="50" y1="240" x2="462" y2="240" stroke="#1F1F23" stroke-width="1" stroke-dasharray="3 4"/>
+    <line x1="50" y1="298" x2="462" y2="298" stroke="#3F3F46" stroke-width="1.2"/>
 
     <!-- Y labels -->
-    <text x="40" y="86" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">100%</text>
-    <text x="40" y="140" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">75%</text>
-    <text x="40" y="194" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">50%</text>
-    <text x="40" y="248" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">25%</text>
-    <text x="40" y="301" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#64748B">0%</text>
+    <text x="42" y="70" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">100%</text>
+    <text x="42" y="128" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">75%</text>
+    <text x="42" y="186" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">50%</text>
+    <text x="42" y="244" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">25%</text>
+    <text x="42" y="301" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#71717A">0%</text>
 
-    <!-- No self-clear curve (rides to 90% = y=104, compacts to 20% = y=255, rides again) -->
-    <path d="M 48 276 L 312 104 L 315 255 L 452 164 L 452 298 L 48 298 Z" fill="url(#roseArea)"/>
-    <path d="M 48 276 L 312 104 L 315 255 L 452 164" fill="none" stroke="#F43F5E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- Auto-compact callout -->
-    <circle cx="312" cy="104" r="4.5" fill="#F43F5E" stroke="#0F172A" stroke-width="2"/>
-    <line x1="318" y1="104" x2="328" y2="104" stroke="#F43F5E" stroke-opacity="0.65" stroke-width="1.2"/>
-    <rect x="328" y="93" width="120" height="22" rx="6" fill="#2A121C" stroke="#F43F5E" stroke-opacity="0.55" stroke-width="1"/>
-    <text x="388" y="107.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="9.8" font-weight="600" fill="#FDA4AF">auto-compact @ 90%</text>
+    <!-- No self-clear curve: dashed muted gray-crimson -->
+    <path d="M 50 275 L 318 89 L 321 251 L 462 156 L 462 298 L 50 298 Z" fill="url(#roseArea)"/>
+    <path d="M 50 275 L 318 89 L 321 251 L 462 156" fill="none" stroke="#A1A1AA" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round"/>
+    <circle cx="318" cy="89" r="4" fill="#EF4444" stroke="#0B0B0D" stroke-width="1.5"/>
+    <line x1="324" y1="89" x2="334" y2="89" stroke="#52525B" stroke-width="1"/>
+    <rect x="334" y="78" width="122" height="22" rx="4" fill="#18181B" stroke="#3F3F46" stroke-width="1"/>
+    <text x="395" y="92.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#E4E4E7">compact @ 90%</text>
 
-    <!-- self-clear sawtooth curve (resets at 40% = y=212 down to 5% = y=287) -->
-    <path d="M 48 287 L 148 212 L 151 287 L 251 212 L 254 287 L 354 212 L 357 287 L 452 216 L 452 298 L 48 298 Z" fill="url(#emeraldArea)"/>
-    <path d="M 48 287 L 148 212 L 151 287 L 251 212 L 254 287 L 354 212 L 357 287 L 452 216" fill="none" stroke="#10B981" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- self-clear sawtooth: crisp terminal green -->
+    <path d="M 50 286 L 152 205 L 155 286 L 257 205 L 260 286 L 362 205 L 365 286 L 462 210 L 462 298 L 50 298 Z" fill="url(#greenArea)"/>
+    <path d="M 50 286 L 152 205 L 155 286 L 257 205 L 260 286 L 362 205 L 365 286 L 462 210" fill="none" stroke="#4ADE80" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="152" cy="205" r="3.8" fill="#4ADE80" stroke="#0B0B0D" stroke-width="1.5"/>
+    <circle cx="257" cy="205" r="3.8" fill="#4ADE80" stroke="#0B0B0D" stroke-width="1.5"/>
+    <circle cx="362" cy="205" r="3.8" fill="#4ADE80" stroke="#0B0B0D" stroke-width="1.5"/>
 
-    <!-- Clear reset dots -->
-    <circle cx="148" cy="212" r="4" fill="#10B981" stroke="#0F172A" stroke-width="2"/>
-    <circle cx="251" cy="212" r="4" fill="#10B981" stroke="#0F172A" stroke-width="2"/>
-    <circle cx="354" cy="212" r="4" fill="#10B981" stroke="#0F172A" stroke-width="2"/>
+    <rect x="120" y="175" width="64" height="20" rx="4" fill="#0A1F12" stroke="#22C55E" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="152" y="188.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="700" fill="#4ADE80">/clear</text>
 
-    <!-- Clear pill -->
-    <rect x="116" y="182" width="66" height="20" rx="6" fill="#06281E" stroke="#10B981" stroke-opacity="0.6" stroke-width="1"/>
-    <text x="149" y="195.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="700" fill="#6EE7B7">/clear</text>
-
-    <!-- X axis label -->
-    <text x="250" y="320" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="10.5" fill="#64748B">Turns / tool calls in session →</text>
+    <!-- X label -->
+    <text x="256" y="320" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#52525B">turns / tool_calls -&gt;</text>
 
     <!-- Legend -->
-    <line x1="48" y1="344" x2="66" y2="344" stroke="#F43F5E" stroke-width="2.5" stroke-linecap="round"/>
-    <text x="74" y="348" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11.5" font-weight="500" fill="#CBD5E1">No self-clear (auto-compact)</text>
-    <line x1="256" y1="344" x2="274" y2="344" stroke="#10B981" stroke-width="2.5" stroke-linecap="round"/>
-    <text x="282" y="348" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11.5" font-weight="500" fill="#CBD5E1">self-clear @ 40% + PLAN.md</text>
+    <line x1="50" y1="348" x2="70" y2="348" stroke="#A1A1AA" stroke-width="2" stroke-dasharray="5 3"/>
+    <text x="78" y="352" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#A1A1AA">no self-clear</text>
+    <line x1="210" y1="348" x2="230" y2="348" stroke="#4ADE80" stroke-width="2.4"/>
+    <text x="238" y="352" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#E4E4E7">self-clear @ 40% + PLAN.md</text>
   </g>
 </svg>
