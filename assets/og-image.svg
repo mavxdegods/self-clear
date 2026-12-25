@@ -1,52 +1,51 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
   <defs>
     <linearGradient id="ogGrayFade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#71717A" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#71717A" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#52525B" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#52525B" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="ogGreenFade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#4ADE80" stop-opacity="0.24"/>
-      <stop offset="100%" stop-color="#4ADE80" stop-opacity="0"/>
+    <linearGradient id="ogWhiteFade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FAFAFA" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FAFAFA" stop-opacity="0"/>
     </linearGradient>
     <pattern id="ogGrid" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#141417" stroke-width="1"/>
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#121215" stroke-width="1"/>
     </pattern>
   </defs>
 
   <!-- Pure black developer canvas -->
-  <rect width="1280" height="640" fill="#050507"/>
+  <rect width="1280" height="640" fill="#040405"/>
   <rect width="1280" height="640" fill="url(#ogGrid)"/>
 
-  <!-- Clean iconic sawtooth vs runaway line (right side, zero overlap) -->
+  <!-- Pure monochrome sawtooth vs runaway line -->
   <g>
     <path d="M 755 530 L 1198 105 L 1198 555 L 755 555 Z" fill="url(#ogGrayFade)"/>
-    <path d="M 755 530 L 1198 105" fill="none" stroke="#71717A" stroke-width="5.5" stroke-linecap="round" stroke-dasharray="14 12"/>
+    <path d="M 755 530 L 1198 105" fill="none" stroke="#71717A" stroke-width="5" stroke-linecap="round" stroke-dasharray="14 12"/>
 
-    <path d="M 755 545 L 898 365 L 903 545 L 1048 365 L 1053 545 L 1195 365 L 1200 545 L 1200 555 L 755 555 Z" fill="url(#ogGreenFade)"/>
-    <path d="M 755 545 L 898 365 L 903 545 L 1048 365 L 1053 545 L 1195 365 L 1200 545" fill="none" stroke="#4ADE80" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="898" cy="365" r="9" fill="#4ADE80" stroke="#050507" stroke-width="4"/>
-    <circle cx="1048" cy="365" r="9" fill="#4ADE80" stroke="#050507" stroke-width="4"/>
-    <circle cx="1195" cy="365" r="9" fill="#4ADE80" stroke="#050507" stroke-width="4"/>
+    <path d="M 755 545 L 898 365 L 903 545 L 1048 365 L 1053 545 L 1195 365 L 1200 545 L 1200 555 L 755 555 Z" fill="url(#ogWhiteFade)"/>
+    <path d="M 755 545 L 898 365 L 903 545 L 1048 365 L 1053 545 L 1195 365 L 1200 545" fill="none" stroke="#FAFAFA" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="898" cy="365" r="9" fill="#FAFAFA" stroke="#040405" stroke-width="4"/>
+    <circle cx="1048" cy="365" r="9" fill="#FAFAFA" stroke="#040405" stroke-width="4"/>
+    <circle cx="1195" cy="365" r="9" fill="#FAFAFA" stroke="#040405" stroke-width="4"/>
   </g>
 
   <!-- Brand terminal pill -->
-  <rect x="82" y="72" width="318" height="54" rx="8" fill="#0F0F12" stroke="#27272A" stroke-width="2"/>
-  <circle cx="114" cy="99" r="8" fill="#4ADE80"/>
+  <rect x="82" y="72" width="318" height="54" rx="8" fill="#0D0D0F" stroke="#27272A" stroke-width="2"/>
+  <circle cx="114" cy="99" r="7" fill="#FAFAFA"/>
   <text x="138" y="109" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="28" font-weight="800" fill="#FAFAFA">$ self-clear</text>
 
-  <!-- Huge monospaced billboard headline (legible at 240px iMessage thumbnail) -->
+  <!-- Huge monospaced headline -->
   <text x="82" y="250" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="92" font-weight="900" letter-spacing="-3" fill="#FAFAFA">Clear early.</text>
-  <text x="82" y="354" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="92" font-weight="900" letter-spacing="-3" fill="#A1A1AA">Spend half.</text>
+  <text x="82" y="354" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="92" font-weight="900" letter-spacing="-3" fill="#71717A">Spend half.</text>
 
-  <!-- Bold monochrome + terminal-green KPI pills -->
+  <!-- Pure monochrome KPI pills -->
   <g transform="translate(82, 404)">
-    <rect x="0" y="0" width="320" height="74" rx="10" fill="#0A1A10" stroke="#22C55E" stroke-opacity="0.65" stroke-width="2"/>
-    <text x="160" y="49" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="33" font-weight="800" fill="#4ADE80">-60% TOKENS</text>
+    <rect x="0" y="0" width="320" height="74" rx="10" fill="#18181B" stroke="#71717A" stroke-width="2"/>
+    <text x="160" y="49" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="33" font-weight="800" fill="#FAFAFA">-60% TOKENS</text>
 
-    <rect x="342" y="0" width="286" height="74" rx="10" fill="#121215" stroke="#3F3F46" stroke-width="2"/>
-    <text x="485" y="49" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="33" font-weight="800" fill="#FAFAFA">-46% COST</text>
+    <rect x="342" y="0" width="286" height="74" rx="10" fill="#0D0D0F" stroke="#3F3F46" stroke-width="2"/>
+    <text x="485" y="49" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="33" font-weight="800" fill="#D4D4D8">-46% COST</text>
   </g>
 
-  <!-- CLI line -->
   <text x="82" y="548" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="26" font-weight="600" fill="#A1A1AA">claude · codex · agy  //  zero deps</text>
 </svg>
