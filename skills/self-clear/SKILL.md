@@ -17,9 +17,9 @@ You may clear your own session. It only works if your plan stays concise and let
    - **Do not do / rejected** (<= 2,000 chars): approaches rejected by the user or proven dead ends and why.
    - **Next steps** (<= 4,000 chars): what is done, what is in flight (branch, folder, PID, output file), and the next action.
    - **Key links** (<= 2,000 chars): full paths and URLs.
-   Write `"none"` under a part that has nothing. If `PLAN.md` exceeds its size cap (16 KB total or any section cap), run
-   `self-clear archive` to move older/superseded entries to `archive.md` right beside `PLAN.md` so 100% of `PLAN.md`
-   restores with zero silent truncation.
+   Write `"none"` under a part that has nothing. If `PLAN.md` exceeds its size cap (16 KB total or any section cap),
+   `self-clear` automatically archives older/superseded entries into `archive.md` right beside `PLAN.md` before clearing
+   (or run `self-clear archive` manually anytime) so 100% of `PLAN.md` restores with zero silent truncation.
 3. **Clear.** Run `self-clear` as the last command of your turn, then end the turn. `self-clear -m "..."` adds a short note
    to the resume message (it does not replace the plan). `self-clear` refuses with `SELF_CLEAR_SUBAGENTS_ACTIVE` if live
    subagents are running (wait for them, or pass `--force` only if intentional).

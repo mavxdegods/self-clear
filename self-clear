@@ -58,6 +58,7 @@ DEFAULTS = {
     "subagent_active_seconds": 60,  # treat subagent transcripts modified within N seconds as active
     "plan": "{home}/plans/{project}-{session}/PLAN.md",  # also possible: "{cwd}/PLAN.md"
     "require_filled_plan": True,  # refuse to clear while a part of the plan is blank
+    "auto_archive": True,         # automatically archive overflow to archive.md before clearing when PLAN.md exceeds caps
     "max_plan_bytes": 16_000,     # hard cap on PLAN.md size before clearing (0 disables)
     "archive_target_bytes": 14_000,  # target size when `self-clear archive` compacts PLAN.md
     "show_plan_chars": 9000,      # how much of the plan is shown after a clear (stays under 10k hook limit)
@@ -1165,8 +1166,13 @@ def clear(note, force=False):
                       "part that has nothing, then run self-clear again.")
     over = oversized(cfg, plan)
     if over:
-        raise Refused(f"SELF_CLEAR_PLAN_TOO_LARGE: not cleared. {plan} exceeds its budget ({', '.join(over)}). "
-                      f"Run `{command()} archive` to move older entries to archive.md, then run self-clear again.")
+        if cfg.get("auto_archive"):
+            before_b, after_b, arch, moved = archive_plan(cfg, plan)
+            print(f"SELF_CLEAR_AUTO_ARCHIVED: {plan}: {before_b} -> {after_b} bytes ({moved} block(s) -> {arch})")
+            over = oversized(cfg, plan)
+        if over:
+            raise Refused(f"SELF_CLEAR_PLAN_TOO_LARGE: not cleared. {plan} exceeds its budget ({', '.join(over)}). "
+                          f"Run `{command()} archive` to move older entries to archive.md, then run self-clear again.")
     if not force:
         subs = active_subagents(record.get("transcript"), record.get("sid"), int(cfg.get("subagent_active_seconds") or 0))
         if subs:

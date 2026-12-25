@@ -155,6 +155,7 @@ Then work normally. The agent clears itself when context hits the clear mark or 
 | `sections` | Goal, Key decisions, Do not do / rejected, Next steps, Key links | newest-first plan sections |
 | `section_caps` | 300 / 4k / 2k / 4k / 2k | per-section character budgets enforced before clearing |
 | `require_filled_plan` | true | refuse to clear while a section is blank (`"none"` is valid) |
+| `auto_archive` | true | automatically archive overflow entries into `archive.md` before clearing when `PLAN.md` exceeds caps (`false` refuses instead) |
 | `max_plan_bytes` | 16000 | hard cap on `PLAN.md` before clearing (`archive` trims to `14000`) |
 | `show_plan_chars` | 9000 | characters of `PLAN.md` injected after clear (under 10k hook limit) |
 | `show_last_seconds` | 120 | seconds of previous session restored (`0` disables) |

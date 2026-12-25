@@ -134,21 +134,31 @@ def test_clear_refuses_a_blank_plan_and_an_unwrapped_session(sc, monkeypatch):
         sc.clear("")
 
 
-def test_plan_size_cap_and_archive_compacts_to_archive_md(sc, monkeypatch):
+def test_plan_size_cap_and_archive_compacts_to_archive_md(sc, tmp_path, monkeypatch, capsys):
     start(sc, A)
     monkeypatch.setattr(sc, "cli_process", lambda: ("claude", 7, True))
+    monkeypatch.setattr(sc, "tell_runner", lambda pid, event: str(tmp_path))
     plan = plan_of(sc)
     big_dec = "\n".join(f"- decision {i}: " + ("x" * 120) for i in range(60))
     extra = "\n## Old Dump\n" + ("legacy line\n" * 1500)
-    plan.write_text(
+    oversized_body = (
         f"# PLAN\n\n## Goal\n{'g' * 350}\n\n## Key decisions\n{big_dec}\n\n"
         "## Do not do / rejected\n- no dead ends\n\n## Next steps\n- ship\n\n## Key links\nnone\n" + extra
     )
+    plan.write_text(oversized_body)
+
+    # With auto_archive=false, clear refuses with SELF_CLEAR_PLAN_TOO_LARGE
+    sc.write(sc.CONFIG, json.dumps({"auto_archive": False}))
     with pytest.raises(sc.Refused, match="PLAN_TOO_LARGE.*archive"):
         sc.clear("")
-    before, after, arch, moved = sc.archive_plan(sc.config(), str(plan))
-    assert before > 16_000 and after <= 14_000 and moved >= 2
-    assert Path(arch).is_file() and "Old Dump" in Path(arch).read_text()
+
+    # With default auto_archive=true, clear automatically archives overflow to archive.md and proceeds
+    sc.write(sc.CONFIG, json.dumps({"auto_archive": True}))
+    sc.clear("")
+    out = capsys.readouterr().out
+    assert "SELF_CLEAR_AUTO_ARCHIVED" in out and "SELF_CLEAR_ARMED" in out
+    arch = plan.parent / "archive.md"
+    assert len(plan.read_bytes()) <= 14_000 and arch.is_file() and "Old Dump" in arch.read_text()
     assert "- decision 0:" in plan.read_text()
     assert sc.oversized(sc.config(), str(plan)) == []
 
