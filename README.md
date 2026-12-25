@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero.svg" width="880" alt="self-clear: Clear early. Stay sharp. Spend half. -60% cached input tokens, -46% Opus 5.6 API-equivalent cost, 1 file with zero dependencies.">
+  <img src="assets/self-clear-context-window-sawtooth.png" width="760" alt="self-clear sawtooth context window vs auto-compaction: -60% cached input tokens, -46% Claude Opus 5.6 API-equivalent cost, 1 file with zero dependencies.">
 </p>
 
 <p align="center">
@@ -44,7 +44,7 @@ One zero-dependency Python file covering the full coding-agent context lifecycle
 Long coding-agent sessions get **dumber and more expensive** long before you hit the advertised context limit.
 
 <p align="center">
-  <img src="assets/context-rot-and-burn.svg" width="880" alt="Context rot (NoLiMa: 11 of 13 models drop below 50% accuracy by 32k tokens) and quadratic cumulative token burn (Opus 5.6 API-equivalent: $12,365 with no self-clear vs $6,704 with self-clear at 40%).">
+  <img src="assets/llm-context-rot-accuracy-benchmark.png" width="760" alt="LLM context rot accuracy benchmark (NoLiMa): top model drops from 99.3% to 69.7% and 11 of 13 frontier 128k+ models drop below 50% accuracy by 32k tokens.">
 </p>
 
 1. **Reasoning degrades as context grows ("context rot").** Advertised 200k–1M token windows do not deliver flat accuracy across the window. Five independent studies show steep drops well before the ceiling:
@@ -54,12 +54,20 @@ Long coding-agent sessions get **dumber and more expensive** long before you hit
    - [**Context Rot: How Increasing Input Tokens Impacts LLM Performance**](https://research.trychroma.com/context-rot) *(Hong, Troynikov &amp; Huber, Chroma Research, 2025)* — all **18 evaluated frontier models** degraded monotonically as input length increased, even on simple tasks far below the limit.
    - [**Context Length Alone Hurts LLM Performance Despite Perfect Retrieval**](https://arxiv.org/abs/2510.05381) *(Du, Peng et al., 2025)* — even when retrieval is made 100% perfect and irrelevant text is stripped or masked out, downstream task accuracy still drops **13.9% to 85%** purely from longer input length.
 
-2. **Cost and quota burn scale quadratically ($O(N^2)$).** Every tool call re-sends the entire prior conversation as cached input. Waiting for auto-compaction at 80–95% re-reads hundreds of thousands of stale tokens on every single step—and when auto-compaction finally triggers, **it** decides what gets forgotten.
+2. **Cost and quota burn scale quadratically (O(N²)).** Every tool call re-sends the entire prior conversation as cached input. Waiting for auto-compaction at 80–95% re-reads hundreds of thousands of stale tokens on every single step—and when auto-compaction finally triggers, **it** decides what gets forgotten.
+
+<p align="center">
+  <img src="assets/llm-quadratic-context-cost-scaling.png" width="760" alt="Quadratic LLM token cost scaling across 82,753 real Claude Code turns: $12,365 with no self-clear vs $8,367 at 60% vs $6,704 at 40% (-46% cost, -59.6% cache-read tokens).">
+</p>
 
 ## Numbers
 
 <p align="center">
-  <img src="assets/real-savings.svg" width="880" alt="Real-world 3-day benchmark across 481 sessions and 110,485 turns using Claude Opus 5.6 API-equivalent rates ($4/$20, $0.20 cache read, $5 cache write): No self-clear $12,365 (46.6B cache reads) vs Bounded self-clear at 60% $8,367 (-32.3%) vs Bounded self-clear at 40% $6,704 (-45.8%, 18.8B cache reads).">
+  <img src="assets/claude-opus-5-6-self-clear-benchmark.png" width="760" alt="Claude Opus 5.6 API-equivalent benchmark across 377 sessions and 82,753 turns: No self-clear $12,365 (46.6B reads) vs measured logs $10,898 vs self-clear at 60% $8,367 (-32.3%) vs self-clear at 40% $6,704 (-45.8%, 18.8B reads).">
+</p>
+
+<p align="center">
+  <img src="assets/self-clear-savings-claude-codex-agy.png" width="760" alt="Cross-CLI self-clear savings across 481 real sessions and 110,485 turns: Claude Code -32% to -46%, Codex CLI -31% to -45%, and Antigravity CLI (agy) -29% to -41%.">
 </p>
 
 Measured on **481 real production coding sessions (110,485 turns over 3 days)** using published **Claude Opus 5.6** API list rates (`$4/M` input, `$5/M` 5-min cache write, `$0.20/M` cache read, `$20/M` output):
@@ -89,7 +97,7 @@ curl -sL https://raw.githubusercontent.com/mavxdegods/self-clear/main/self-clear
 ## How it works
 
 <p align="center">
-  <img src="assets/how-it-works.svg" width="880" alt="4-step self-clear loop: 01 Monitor transcript usage, 02 Save bounded 5-section PLAN.md with archive.md overflow, 03 Safe PTY /clear waiting for turn end, user typing, and dialogs, 04 Auto-resume injecting bounded PLAN.md plus last 2 minutes and 5 user messages.">
+  <img src="assets/self-clear-pty-hook-architecture.png" width="760" alt="4-step hook-driven PTY self-clear architecture: 01 Monitor live transcript tokens, 02 Bound PLAN.md to 16 KB with archive.md and SQLite FTS5, 03 Safe PTY /clear guarding typing and dialogs, 04 Auto-resume with PLAN.md, last 2 min, 5 user messages, entity anchors, and optional FTS5 recall.">
 </p>
 
 A program cannot press keys in the terminal it runs in. `self-clear run` starts your CLI inside a pseudo-terminal and passes everything through. The CLI's own hooks report when a turn ends, a session starts, and a prompt is accepted, so it never guesses from screen text.
