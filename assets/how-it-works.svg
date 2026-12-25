@@ -8,55 +8,55 @@
   <rect width="1120" height="250" rx="14" fill="#050506"/>
   <rect x="1" y="1" width="1118" height="248" rx="13" fill="none" stroke="#27272A" stroke-width="1.2"/>
 
-  <text x="36" y="40" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="15.5" font-weight="700" fill="#FAFAFA">// architecture: hook-driven PTY loop — zero screen scraping</text>
+  <text x="36" y="40" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="15.5" font-weight="700" fill="#FFFFFF">// architecture: hook-driven PTY loop — zero screen scraping</text>
 
   <g transform="translate(36, 66)">
     <rect x="0" y="0" width="236" height="152" rx="8" fill="#0A0A0C" stroke="#27272A" stroke-width="1"/>
-    <text x="16" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#71717A">[01]</text>
-    <text x="52" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="700" fill="#FAFAFA">monitor</text>
+    <text x="16" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" font-weight="700" fill="#D4D4D8">[01]</text>
+    <text x="52" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14.3" font-weight="700" fill="#FFFFFF">monitor</text>
     <line x1="16" y1="40" x2="220" y2="40" stroke="#1C1C1F" stroke-width="1"/>
-    <text x="16" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">Reads real transcript</text>
-    <text x="16" y="83" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">usage; nudges at save</text>
-    <text x="16" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">&amp; clear marks. Silent</text>
-    <text x="16" y="121" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">on subagents/mid-chat.</text>
+    <text x="16" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">Reads real transcript</text>
+    <text x="16" y="83" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">usage; nudges at save</text>
+    <text x="16" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">&amp; clear marks. Silent</text>
+    <text x="16" y="121" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">on subagents/mid-chat.</text>
   </g>
 
   <line x1="276" y1="142" x2="302" y2="142" stroke="#52525B" stroke-width="1.8" marker-end="url(#arr)"/>
 
   <g transform="translate(306, 66)">
     <rect x="0" y="0" width="236" height="152" rx="8" fill="#0A0A0C" stroke="#27272A" stroke-width="1"/>
-    <text x="16" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#71717A">[02]</text>
-    <text x="52" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="700" fill="#FAFAFA">plan + archive</text>
+    <text x="16" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" font-weight="700" fill="#D4D4D8">[02]</text>
+    <text x="52" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14.3" font-weight="700" fill="#FFFFFF">plan + archive</text>
     <line x1="16" y1="40" x2="220" y2="40" stroke="#1C1C1F" stroke-width="1"/>
-    <text x="16" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">Bounded 5-part PLAN.md</text>
-    <text x="16" y="83" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">(&lt;=14KB). Auto-archives</text>
-    <text x="16" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">tail -&gt; archive.md +</text>
-    <text x="16" y="121" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">SQLite FTS5 recall.db.</text>
+    <text x="16" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">Bounded 5-part PLAN.md</text>
+    <text x="16" y="83" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">(&lt;=14KB). Auto-archives</text>
+    <text x="16" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">tail -&gt; archive.md +</text>
+    <text x="16" y="121" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">SQLite FTS5 recall.db.</text>
   </g>
 
   <line x1="546" y1="142" x2="572" y2="142" stroke="#52525B" stroke-width="1.8" marker-end="url(#arr)"/>
 
   <g transform="translate(576, 66)">
     <rect x="0" y="0" width="236" height="152" rx="8" fill="#0A0A0C" stroke="#27272A" stroke-width="1"/>
-    <text x="16" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#71717A">[03]</text>
-    <text x="52" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="700" fill="#FAFAFA">safe /clear</text>
+    <text x="16" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" font-weight="700" fill="#D4D4D8">[03]</text>
+    <text x="52" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14.3" font-weight="700" fill="#FFFFFF">safe /clear</text>
     <line x1="16" y1="40" x2="220" y2="40" stroke="#1C1C1F" stroke-width="1"/>
-    <text x="16" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">PTY waits for turn end,</text>
-    <text x="16" y="83" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">pauses while typing,</text>
-    <text x="16" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">never answers dialogs,</text>
-    <text x="16" y="121" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#A1A1AA">restores unsent draft.</text>
+    <text x="16" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">PTY waits for turn end,</text>
+    <text x="16" y="83" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">pauses while typing,</text>
+    <text x="16" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">never answers dialogs,</text>
+    <text x="16" y="121" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#A1A1AA">restores unsent draft.</text>
   </g>
 
   <line x1="816" y1="142" x2="842" y2="142" stroke="#52525B" stroke-width="1.8" marker-end="url(#arr)"/>
 
   <g transform="translate(846, 66)">
     <rect x="0" y="0" width="238" height="152" rx="8" fill="#141417" stroke="#52525B" stroke-width="1.2"/>
-    <text x="16" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#FAFAFA">[04]</text>
-    <text x="52" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="700" fill="#FAFAFA">auto-resume</text>
+    <text x="16" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" font-weight="700" fill="#FFFFFF">[04]</text>
+    <text x="52" y="28" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14.3" font-weight="700" fill="#FFFFFF">auto-resume</text>
     <line x1="16" y1="40" x2="222" y2="40" stroke="#27272A" stroke-width="1"/>
-    <text x="16" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#D4D4D8">Injects PLAN.md, entity</text>
-    <text x="16" y="83" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#D4D4D8">anchors (paths/SHAs),</text>
-    <text x="16" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#D4D4D8">last 2m + 5 user msgs,</text>
-    <text x="16" y="121" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#FAFAFA">&amp; resumes next turn.</text>
+    <text x="16" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#D4D4D8">Injects PLAN.md, entity</text>
+    <text x="16" y="83" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#D4D4D8">anchors (paths/SHAs),</text>
+    <text x="16" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" fill="#D4D4D8">last 2m + 5 user msgs,</text>
+    <text x="16" y="121" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.7" font-weight="700" fill="#FFFFFF">&amp; resumes next turn.</text>
   </g>
 </svg>

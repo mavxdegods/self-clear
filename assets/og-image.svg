@@ -20,7 +20,7 @@
   <!-- Pure monochrome sawtooth vs runaway line -->
   <g>
     <path d="M 755 530 L 1198 105 L 1198 555 L 755 555 Z" fill="url(#ogGrayFade)"/>
-    <path d="M 755 530 L 1198 105" fill="none" stroke="#71717A" stroke-width="5" stroke-linecap="round" stroke-dasharray="14 12"/>
+    <path d="M 755 530 L 1198 105" fill="none" stroke="#A1A1AA" stroke-width="5" stroke-linecap="round" stroke-dasharray="14 12"/>
 
     <path d="M 755 545 L 898 365 L 903 545 L 1048 365 L 1053 545 L 1195 365 L 1200 545 L 1200 555 L 755 555 Z" fill="url(#ogWhiteFade)"/>
     <path d="M 755 545 L 898 365 L 903 545 L 1048 365 L 1053 545 L 1195 365 L 1200 545" fill="none" stroke="#FAFAFA" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
@@ -32,16 +32,16 @@
   <!-- Brand terminal pill -->
   <rect x="82" y="72" width="318" height="54" rx="8" fill="#0D0D0F" stroke="#27272A" stroke-width="2"/>
   <circle cx="114" cy="99" r="7" fill="#FAFAFA"/>
-  <text x="138" y="109" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="28" font-weight="800" fill="#FAFAFA">$ self-clear</text>
+  <text x="138" y="109" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="28" font-weight="800" fill="#FFFFFF">$ self-clear</text>
 
   <!-- Huge monospaced headline -->
-  <text x="82" y="250" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="92" font-weight="900" letter-spacing="-3" fill="#FAFAFA">Clear early.</text>
-  <text x="82" y="354" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="92" font-weight="900" letter-spacing="-3" fill="#71717A">Spend half.</text>
+  <text x="82" y="250" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="92" font-weight="900" letter-spacing="-3" fill="#FFFFFF">Clear early.</text>
+  <text x="82" y="354" font-family="ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace" font-size="92" font-weight="900" letter-spacing="-3" fill="#D4D4D8">Spend half.</text>
 
   <!-- Pure monochrome KPI pills -->
   <g transform="translate(82, 404)">
-    <rect x="0" y="0" width="320" height="74" rx="10" fill="#18181B" stroke="#71717A" stroke-width="2"/>
-    <text x="160" y="49" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="33" font-weight="800" fill="#FAFAFA">-60% TOKENS</text>
+    <rect x="0" y="0" width="320" height="74" rx="10" fill="#18181B" stroke="#A1A1AA" stroke-width="2"/>
+    <text x="160" y="49" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="33" font-weight="800" fill="#FFFFFF">-60% TOKENS</text>
 
     <rect x="342" y="0" width="286" height="74" rx="10" fill="#0D0D0F" stroke="#3F3F46" stroke-width="2"/>
     <text x="485" y="49" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="33" font-weight="800" fill="#D4D4D8">-46% COST</text>
