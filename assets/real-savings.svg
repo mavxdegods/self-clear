@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" width="1120" height="460">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090D16"/>
+      <stop offset="100%" stop-color="#0D1424"/>
+    </linearGradient>
+    <linearGradient id="barRose" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#9F1239"/>
+      <stop offset="100%" stop-color="#F43F5E"/>
+    </linearGradient>
+    <linearGradient id="barSlate" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1E40AF"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="barTeal" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0F766E"/>
+      <stop offset="100%" stop-color="#2DD4BF"/>
+    </linearGradient>
+    <linearGradient id="barEmerald" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#047857"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1120" height="460" rx="20" fill="url(#bg3)"/>
+  <rect x="1" y="1" width="1118" height="458" rx="19" fill="none" stroke="#1E293B" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="36" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#F8FAFC">Real-world benchmark: 481 coding sessions · 110,485 turns (3 days)</text>
+  <text x="36" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" fill="#94A3B8">Claude Opus 5.6 API-equivalent rates ($4/M input · $5/M cache write · $0.20/M cache read · $20/M output)</text>
+
+  <!-- Main bar panel -->
+  <g transform="translate(36, 86)">
+    <rect x="0" y="0" width="1048" height="236" rx="14" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
+
+    <!-- Column header -->
+    <text x="24" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" font-weight="600" letter-spacing="0.8" fill="#64748B">CLAUDE CODE POLICY (377 SESSIONS · 82,753 TURNS)</text>
+    <text x="844" y="28" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" font-weight="600" letter-spacing="0.8" fill="#64748B">CACHE READ</text>
+    <text x="1024" y="28" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" font-weight="600" letter-spacing="0.8" fill="#64748B">OPUS 5.6 API-EQUIV</text>
+
+    <!-- Row 1: Baseline $12,365 -> width 380 -->
+    <text x="24" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="13.5" font-weight="600" fill="#E2E8F0">No self-clear (auto-compact 90% → 20%)</text>
+    <rect x="330" y="51" width="380" height="24" rx="6" fill="url(#barRose)"/>
+    <text x="848" y="68" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#94A3B8">46.6B tok</text>
+    <text x="1024" y="68" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="700" fill="#FDA4AF">$12,365</text>
+
+    <!-- Row 2: Actual $10,898 -> 88.1% of 380 = 335 -->
+    <text x="24" y="114" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="13.5" font-weight="600" fill="#E2E8F0">Measured transcripts (mixed clearing)</text>
+    <rect x="330" y="97" width="335" height="24" rx="6" fill="url(#barSlate)"/>
+    <text x="675" y="113" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#7DD3FC">-11.9%</text>
+    <text x="848" y="114" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#94A3B8">29.7B tok</text>
+    <text x="1024" y="114" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="700" fill="#E2E8F0">$10,898</text>
+
+    <!-- Row 3: Bounded @ 60% $8,367 -> 67.7% of 380 = 257 -->
+    <text x="24" y="160" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="13.5" font-weight="600" fill="#E2E8F0">Bounded self-clear @ 60% (45k base)</text>
+    <rect x="330" y="143" width="257" height="24" rx="6" fill="url(#barTeal)"/>
+    <text x="597" y="159" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#5EEAD4">-32.3% · -$3,999</text>
+    <text x="848" y="160" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#94A3B8">27.3B tok</text>
+    <text x="1024" y="160" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="700" fill="#5EEAD4">$8,367</text>
+
+    <!-- Row 4: Bounded @ 40% $6,704 -> 54.2% of 380 = 206 -->
+    <rect x="12" y="182" width="1024" height="40" rx="10" fill="#06281E" fill-opacity="0.55" stroke="#10B981" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="24" y="207" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="13.5" font-weight="700" fill="#ECFDF5">Bounded self-clear @ 40% (45k base)</text>
+    <rect x="330" y="190" width="206" height="24" rx="6" fill="url(#barEmerald)"/>
+    <text x="546" y="206" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#34D399">-45.8% · -$5,662</text>
+    <text x="848" y="207" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="600" fill="#A7F3D0">18.8B tok</text>
+    <text x="1024" y="207" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="800" fill="#34D399">$6,704</text>
+  </g>
+
+  <!-- Bottom 3 CLI Summary Cards -->
+  <g transform="translate(36, 338)">
+    <!-- Claude -->
+    <rect x="0" y="0" width="336" height="90" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
+    <text x="18" y="26" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="12" font-weight="700" fill="#F8FAFC">Claude Code</text>
+    <text x="318" y="26" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#64748B">377 sessions · 82.8k turns</text>
+    <text x="18" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="22" font-weight="800" fill="#34D399">-32% to -46%</text>
+    <text x="18" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" fill="#94A3B8">Opus 5.6 API-equiv · -42% to -60% cache reads</text>
+
+    <!-- Codex -->
+    <rect x="356" y="0" width="336" height="90" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
+    <text x="374" y="26" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="12" font-weight="700" fill="#F8FAFC">Codex</text>
+    <text x="674" y="26" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#64748B">99 sessions · 26.8k turns</text>
+    <text x="374" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="22" font-weight="800" fill="#38BDF8">-31% to -45%</text>
+    <text x="374" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" fill="#94A3B8">$2.50/$10 API-equiv · -37% to -56% cache reads</text>
+
+    <!-- agy -->
+    <rect x="712" y="0" width="336" height="90" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
+    <text x="730" y="26" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="12" font-weight="700" fill="#F8FAFC">Antigravity CLI (agy)</text>
+    <text x="1030" y="26" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#64748B">5 sessions · 912 turns</text>
+    <text x="730" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="22" font-weight="800" fill="#A78BFA">-29% to -41%</text>
+    <text x="730" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11" fill="#94A3B8">$2.50/$15 API-equiv · -39% to -57% cache reads</text>
+  </g>
+</svg>

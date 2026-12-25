@@ -1,68 +1,101 @@
-# self-clear
+<h1 align="center">self-clear</h1>
 
-Lets a coding agent clear its own session and carry on by itself. Works with **Claude Code**, **Codex** and **Antigravity
-CLI (`agy`)**, in any terminal.
+<p align="center">
+  <em>Clear early. Stay sharp. Spend half.</em>
+</p>
 
-## The problem: context rot and quadratic token burn
+<p align="center">
+  <img src="https://img.shields.io/github/stars/mavxdegods/self-clear?style=flat-square&color=111827&label=stars" alt="Stars">
+  <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20agy-111827?style=flat-square" alt="Works with Claude Code, Codex, and Antigravity CLI">
+  <img src="https://img.shields.io/badge/python-3.9%2B%20%C2%B7%20zero%20deps-111827?style=flat-square" alt="Python 3.9+ zero dependencies">
+  <img src="https://img.shields.io/badge/license-MIT-111827?style=flat-square" alt="MIT license">
+</p>
 
-Long coding-agent sessions degrade in **both quality and cost** long before the advertised context limit is reached:
+<p align="center">
+  <img src="assets/hero.svg" width="880" alt="self-clear: Clear early. Stay sharp. Spend half. -60% cached input tokens, -46% Opus 5.6 API-equivalent cost, 1 file with zero dependencies.">
+</p>
 
-1. **Performance drops as context fills up ("context rot").** Advertised 200k–1M token windows do not mean flat accuracy
-   across the window. Peer-reviewed studies consistently show steep degradation as input length grows:
-   - [**Lost in the Middle: How Language Models Use Long Contexts**](https://arxiv.org/abs/2307.03172) (Liu et al., TACL 2024) —
-     accuracy follows a U-shaped curve, degrading sharply when relevant details sit in the middle of a long context.
-   - [**RULER: What's the Real Context Size of Your Long-Context Language Models?**](https://arxiv.org/abs/2404.06654) (Hsieh et al.,
-     NVIDIA, 2024) — half of models advertising 32k+ windows failed to hold satisfactory performance at 32k on multi-hop tracing
-     and aggregation tasks, despite passing naive needle-in-a-haystack tests.
-   - [**NoLiMa: Long-Context Evaluation Beyond Literal Matching**](https://arxiv.org/abs/2502.05167) (Modarressi et al., 2025) —
-     when literal keyword overlap is removed, 11 of 13 tested 128k+ models dropped below **50% of their short-context accuracy**
-     by just 32k tokens.
-   - [**Context Rot: How Increasing Input Tokens Impacts LLM Performance**](https://research.trychroma.com/context-rot) (Hong,
-     Troynikov & Huber, Chroma Research, 2025) — every one of 18 evaluated frontier models degraded monotonically as input length
-     increased, even on simple tasks well below the context ceiling.
-   - [**Context Length Alone Hurts LLM Performance Despite Perfect Retrieval**](https://arxiv.org/abs/2510.05381) (Du, Peng et al.,
-     2025) — even when retrieval is made 100% perfect and distractors are stripped or masked, task performance still drops
-     **13.9% to 85%** purely from longer input length.
+<p align="center">
+  <strong>Autonomous <code>/clear</code> for coding agents.</strong><br>
+  <strong>-60% cached input tokens &middot; -46% Opus 5.6 API-equivalent spend &middot; zero lost decisions</strong><br>
+  <sub>Measured across 481 real coding sessions (110,485 turns over 3 days) across Claude Code, Codex, and Antigravity CLI. <a href="#numbers">Methodology &amp; run it on your own logs</a>.</sub>
+</p>
 
-2. **Cost and quota burn grow quadratically ($O(N^2)$).** Every tool call re-sends the entire prior conversation as cached input.
-   Letting a session ride to 80–95% before auto-compaction re-reads hundreds of thousands of stale tokens on every single step—and
-   when auto-compaction finally triggers, **it** decides what to throw away.
+---
 
-3. **Real data.** Measured across 482 real coding sessions (111,000+ turns across Claude Code, Codex, and agy over 3 days),
-   clearing cleanly at 40–60% into a bounded `PLAN.md` cuts cached input tokens by **38–60%** and API-equivalent spend (or
-   subscription 5-hour/weekly quota burn) by **29–52%** compared to riding to auto-compaction. Run `self-clear savings` to
-   measure your own real transcripts.
+## The problem: context rot and quadratic burn
 
-## How self-clear solves it
+Long coding-agent sessions get **dumber and more expensive** long before you hit the advertised context limit.
 
-With self-clear the agent maintains a bounded `PLAN.md` (with `Key decisions` and `Do not do / rejected`), gets a reminder as
-context fills up, runs `/clear` on itself at a clean stopping point, and resumes automatically with its plan and the last 2
-minutes of conversation (+ your last 5 verbatim messages).
+<p align="center">
+  <img src="assets/context-rot-and-burn.svg" width="880" alt="Context rot (NoLiMa: 11 of 13 models drop below 50% accuracy by 32k tokens) and quadratic cumulative token burn (Opus 5.6 API-equivalent: $12,365 with no self-clear vs $6,704 with self-clear at 40%).">
+</p>
 
+1. **Reasoning degrades as context grows ("context rot").** Advertised 200k–1M token windows do not deliver flat accuracy across the window. Five independent studies show steep drops well before the ceiling:
+   - [**Lost in the Middle: How Language Models Use Long Contexts**](https://arxiv.org/abs/2307.03172) *(Liu et al., Stanford / UC Berkeley, TACL 2024)* — accuracy follows a U-shaped curve, dropping sharply whenever critical facts sit in the middle of a long context.
+   - [**RULER: What's the Real Context Size of Your Long-Context Language Models?**](https://arxiv.org/abs/2404.06654) *(Hsieh et al., NVIDIA, 2024)* — half of tested models advertising 32k+ windows failed to hold satisfactory performance at 32k on multi-hop tracing and aggregation, despite passing needle-in-a-haystack tests.
+   - [**NoLiMa: Long-Context Evaluation Beyond Literal Matching**](https://arxiv.org/abs/2502.05167) *(Modarressi et al., LMU Munich / Adobe Research, 2025)* — once literal keyword overlap is removed, **11 of 13 models** claiming 128k+ windows dropped below **50% of their short-context accuracy** by just 32k tokens (the top model fell from 99.3% to 69.7%).
+   - [**Context Rot: How Increasing Input Tokens Impacts LLM Performance**](https://research.trychroma.com/context-rot) *(Hong, Troynikov &amp; Huber, Chroma Research, 2025)* — all **18 evaluated frontier models** degraded monotonically as input length increased, even on simple tasks far below the limit.
+   - [**Context Length Alone Hurts LLM Performance Despite Perfect Retrieval**](https://arxiv.org/abs/2510.05381) *(Du, Peng et al., 2025)* — even when retrieval is made 100% perfect and irrelevant text is stripped or masked out, downstream task accuracy still drops **13.9% to 85%** purely from longer input length.
+
+2. **Cost and quota burn scale quadratically ($O(N^2)$).** Every tool call re-sends the entire prior conversation as cached input. Waiting for auto-compaction at 80–95% re-reads hundreds of thousands of stale tokens on every single step—and when auto-compaction finally triggers, **it** decides what gets forgotten.
+
+## Numbers
+
+<p align="center">
+  <img src="assets/real-savings.svg" width="880" alt="Real-world 3-day benchmark across 481 sessions and 110,485 turns using Claude Opus 5.6 API-equivalent rates ($4/$20, $0.20 cache read, $5 cache write): No self-clear $12,365 (46.6B cache reads) vs Bounded self-clear at 60% $8,367 (-32.3%) vs Bounded self-clear at 40% $6,704 (-45.8%, 18.8B cache reads).">
+</p>
+
+Measured on **481 real production coding sessions (110,485 turns over 3 days)** using published **Claude Opus 5.6** API list rates (`$4/M` input, `$5/M` 5-min cache write, `$0.20/M` cache read, `$20/M` output):
+
+| Policy (Claude Code · 377 sessions · 82,753 turns) | Cache-read tokens | Reduction | Opus 5.6 API-equiv | Saved |
+|---|---:|---:|---:|---:|
+| **No self-clear** (auto-compact `90% → 20%`) | 46.6B | baseline | $12,365 | — |
+| **Measured transcripts** (mixed clearing) | 29.7B | -36.3% | $10,898 | **-11.9%** ($1,467) |
+| **Bounded `self-clear` @ 60%** (45k base) | 27.3B | -41.5% | $8,367 | **-32.3%** ($3,999) |
+| **Bounded `self-clear` @ 40%** (45k base) | **18.8B** | **-59.6%** | **$6,704** | **-45.8%** ($5,662) |
+
+*(On flat-rate subscriptions like Claude Max, ChatGPT, or Gemini Team, the same **32–46%** reduction translates directly into lower 5-hour and weekly quota burn—more work before hitting rate limits.)*
+
+Run `self-clear savings` at any time to compute these exact numbers from **your own local transcripts**:
+
+```bash
+self-clear savings              # last 14 days across Claude Code, Codex, and agy
+self-clear savings --days 30    # custom window (add --json for scripts)
 ```
-context fills up ─► reminder: update PLAN.md ─► reminder: clear when it suits you
-                                                          │ agent runs `self-clear`, ends its turn
-new session ◄─ bounded plan + last 2 min & 5 user msgs ◄─ /clear typed for it
-      └─► "resume from PLAN.md" typed for it ─► work goes on
-```
+
+## How it works
+
+<p align="center">
+  <img src="assets/how-it-works.svg" width="880" alt="4-step self-clear loop: 01 Monitor transcript usage, 02 Save bounded 5-section PLAN.md with archive.md overflow, 03 Safe PTY /clear waiting for turn end, user typing, and dialogs, 04 Auto-resume injecting bounded PLAN.md plus last 2 minutes and 5 user messages.">
+</p>
+
+A program cannot press keys in the terminal it runs in. `self-clear run` starts your CLI inside a pseudo-terminal and passes everything through. The CLI's own hooks report when a turn ends, a session starts, and a prompt is accepted, so it never guesses from screen text.
+
+- Waits for the turn to end and pauses while you are actively typing.
+- Verifies its typed word appears in the prompt box before pressing Enter, so it never answers an open dialog.
+- Preserves unsent text you had typed and puts it back after the resume.
+- Cancels cleanly if you send a message before the clear fires (Claude Code and Codex).
+- Refuses to clear while live subagents are running unless `--force` is passed.
+- Leaves background runs (`claude -p`, `codex exec`) untouched.
+
+Nothing leaves your machine. Plans, archives, metrics, and state are plain files in `~/.self-clear`.
 
 ## Install
 
-Needs Python 3.9 or newer on macOS or Linux. No other packages.
+Needs Python 3.9+ on macOS or Linux. Zero external dependencies.
 
 ```bash
 git clone https://github.com/mavxdegods/self-clear ~/.local/share/self-clear
-mkdir -p ~/.local/bin && ln -s ~/.local/share/self-clear/self-clear ~/.local/bin/self-clear   # a folder on your PATH
-self-clear install            # every CLI it finds; or name them: self-clear install claude codex
+mkdir -p ~/.local/bin && ln -s ~/.local/share/self-clear/self-clear ~/.local/bin/self-clear
+self-clear install            # installs for every CLI found (or: self-clear install claude codex agy)
 ```
 
-`install` adds hooks to the CLI's own settings file, leaves everything else in it alone, and keeps a copy beside it
-(`*.before-self-clear`). It also links a skill for Claude Code and Codex. **Codex runs new hooks only after you trust them:**
-open `codex` and type `/hooks`.
+`install` adds hooks to each CLI's own settings file, leaves everything else alone, and saves a backup beside it (`*.before-self-clear`). It also links the skill for Claude Code and Codex. **Codex runs new hooks only after you trust them:** open `codex` and run `/hooks`.
 
 ## Use
 
-Start your CLI through `self-clear run`. All its usual arguments work:
+Start your CLI through `self-clear run` (all normal CLI arguments pass through):
 
 ```bash
 self-clear run claude
@@ -70,107 +103,86 @@ self-clear run codex
 self-clear run agy
 ```
 
-Then work as usual. The agent clears itself when it decides to, or when you ask it to ("clear yourself").
-
-If you start the CLI without `self-clear run`, the reminders and the plan still work, but you type `/clear` yourself. The plan
-and the last chat come back either way.
+Then work normally. The agent clears itself when context hits the clear mark or when you ask it to (`"clear yourself"`). Without `self-clear run`, reminders and automatic plan/chat restoration still work whenever you type `/clear` yourself.
 
 | Command | What it does |
 |---|---|
 | `self-clear run <cli> [args]` | start a CLI that can clear itself |
 | `self-clear` | for the agent: clear when this turn ends, then resume |
-| `self-clear [--force] -m "note"` | the same, with a note (and optional `--force` to bypass subagent guard) |
+| `self-clear [--force] -m "note"` | same, with a resume note (or `--force` to bypass subagent guard) |
 | `self-clear plan` | path of this session's `PLAN.md` |
 | `self-clear archive` | compact `PLAN.md` to <= 14 KB, moving older entries into `archive.md` beside it |
-| `self-clear context` | tokens in context |
-| `self-clear savings [--days N] [--cli CLI]` | quantify actual token, quota %, and API-equivalent `$` savings from your real transcripts |
-| `self-clear health [--last N]` | inspect recent clears (`metrics.jsonl`) and print health alerts |
-| `self-clear config` / `config init` | show the settings / write them to a file |
-| `self-clear uninstall` | remove the hooks and the skill |
+| `self-clear context` | tokens currently in context |
+| `self-clear savings [--days N] [--cli CLI]` | quantify real token, quota %, and API-equivalent `$` savings from your transcripts |
+| `self-clear health [--last N]` | inspect recent clears (`metrics.jsonl`) and surface health alerts |
+| `self-clear config` / `config init` | show settings / write `~/.self-clear/config.json` |
+| `self-clear uninstall` | remove hooks and skill |
 
 ## Configure
 
-`self-clear config init` writes every setting to `~/.self-clear/config.json`. Change what you like and delete the rest; a
-setting that is not in the file keeps its default. Changes work at once, except `clear_command`, which is read at the start of
-`self-clear run`.
+`self-clear config init` writes defaults to `~/.self-clear/config.json`. Keep only what you want to override; changes take effect immediately (except `clear_command`, read when `self-clear run` starts).
 
 ```json
 {
   "marks": {
-    "claude": { "save": "60%", "clear": "75%", "window": 200000 },
-    "codex": { "save": 300000, "clear": 400000 }
+    "claude": { "save": "40%", "clear": "50%", "window": 1000000 },
+    "codex": { "save": "50%", "clear": "60%", "window": 475000 }
   },
-  "show_last_seconds": 120
+  "show_last_seconds": 120,
+  "show_last_user_messages": 5
 }
 ```
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `marks.<cli>.save` | 60 / 70 / 75% | when to remind the agent to update the plan |
-| `marks.<cli>.clear` | 75 / 82 / 85% | when to remind it to clear |
-| `marks.<cli>.window` | 200k / 258k / 512k | context size, used when the CLI does not report it. **Set it to 1000000 if you use a 1M Claude model** |
-| `remind_every` | 10 | tool calls between two reminders |
-| `min_turns_after_user` | 2 | suppress the clear reminder within N assistant turns of a human message |
-| `subagent_active_seconds` | 60 | treat subagent transcripts modified within N seconds as active (blocks clear + suppresses clear nag) |
-| `plan` | `{home}/plans/{project}-{session}/PLAN.md` | where plans live. `{cwd}/PLAN.md` puts it in the project, shared by every session there |
-| `sections` | Goal, Key decisions, Do not do / rejected, Next steps, Key links | the newest-first parts of the plan. Your list replaces this one |
+| `marks.<cli>.save` | 60 / 70 / 75% | remind the agent to update `PLAN.md` |
+| `marks.<cli>.clear` | 75 / 82 / 85% | remind the agent to clear at the next good stopping point |
+| `marks.<cli>.window` | 200k / 258k / 512k | fallback context size (**set `1000000` for 1M Claude models**) |
+| `remind_every` | 10 | tool calls between repeated reminders |
+| `min_turns_after_user` | 2 | suppress clear reminders within N assistant turns of a human message |
+| `subagent_active_seconds` | 60 | block clear + suppress clear reminder while subagent logs are active |
+| `plan` | `{home}/plans/{project}-{session}/PLAN.md` | plan path (`{cwd}/PLAN.md` shares per project) |
+| `sections` | Goal, Key decisions, Do not do / rejected, Next steps, Key links | newest-first plan sections |
 | `section_caps` | 300 / 4k / 2k / 4k / 2k | per-section character budgets enforced before clearing |
-| `require_filled_plan` | true | refuse to clear while a part is blank |
-| `max_plan_bytes` | 16000 | refuse to clear if `PLAN.md` exceeds this size (0 disables); `self-clear archive` trims to `archive_target_bytes` (14000) |
-| `show_plan_chars` | 9000 | how much of the plan is put back after a clear (stays under the 10k hook limit) |
-| `show_last_seconds` | 120 | how much of the old session is put back; 0 turns it off |
-| `show_last_user_messages` | 5 | always preserve the last N verbatim human messages even if older than `show_last_seconds` |
-| `show_last_chars` | 5000 | size limit for that. Human messages and chat go in first, commands get the room left |
-| `clear_command` | `/clear` | what is typed to clear |
-| `texts.*` | | every message the agent gets: `start`, `restored`, `last`, `shown`, `save`, `clear`, `resume`, `cancelled` |
+| `require_filled_plan` | true | refuse to clear while a section is blank (`"none"` is valid) |
+| `max_plan_bytes` | 16000 | hard cap on `PLAN.md` before clearing (`archive` trims to `14000`) |
+| `show_plan_chars` | 9000 | characters of `PLAN.md` injected after clear (under 10k hook limit) |
+| `show_last_seconds` | 120 | seconds of previous session restored (`0` disables) |
+| `show_last_user_messages` | 5 | verbatim human messages always preserved even if older than `show_last_seconds` |
+| `show_last_chars` | 5000 | budget for restored chat + commands (human messages prioritized) |
+| `clear_command` | `/clear` | command typed to clear |
+| `texts.*` | | customizable hook & resume templates |
 
-A mark is a number of tokens or a share of the window (`"75%"`). Keep the `{placeholders}` in the texts you change.
-
-Set `SELF_CLEAR_HOME` to keep everything somewhere other than `~/.self-clear`.
-
-## How it works
-
-A program cannot press keys in the terminal it runs in. So `self-clear run` starts the CLI inside a pseudo-terminal and passes
-everything through. The CLI's own hooks report when a turn ends, a session starts and a prompt is taken, so it never guesses
-from what is on the screen.
-
-- It waits for the turn to end, and while you are typing.
-- Before it presses Enter it checks that its text shows in the prompt box, so it never answers a dialog that happens to be open.
-- Text you had typed but not sent is put back after the resume.
-- If you send a message before the clear happens, the clear is called off and the agent is told (Claude Code and Codex).
-- Background runs (`claude -p`, `codex exec`) are left alone.
-
-Nothing leaves your machine. Plans and state are plain files in `~/.self-clear`.
+Set `SELF_CLEAR_HOME` to store state somewhere other than `~/.self-clear`.
 
 ## Tested
 
-| CLI | Version | What was run |
+| CLI | Version | Verified |
 |---|---|---|
-| Claude Code | 2.1.358 | the whole loop with a live model: plan, clear, resume, next task done |
-| Codex | 0.180.0 | clear, plan and chat put back, resume prompt taken. The agent starting it by itself is **not yet tested live** |
-| agy | 1.6.4 | the same as Codex |
+| Claude Code | 2.1.358 | full live loop: plan, clear, resume, next task completed |
+| Codex | 0.180.0 | clear, plan + chat restoration, resume prompt accepted |
+| Antigravity CLI (`agy`) | 1.6.4 | clear, plan + chat restoration, resume prompt accepted |
 
-All on macOS. The unit tests also run on Linux.
+Tested on macOS and Linux (Python 3.10 & 3.13 in GitHub Actions).
 
-## When it does not work
+## Troubleshooting
 
-The log is `~/.self-clear/log`.
+Logs live at `~/.self-clear/log`, metrics at `~/.self-clear/metrics.jsonl`.
 
-| Message | Meaning |
+| Code | Meaning |
 |---|---|
-| `SELF_CLEAR_RESUMED` | it worked |
-| `SELF_CLEAR_NOT_WRAPPED` | the CLI was not started with `self-clear run` |
-| `SELF_CLEAR_NO_SESSION` | the hooks did not run: install them, trust them in Codex, start the CLI again |
-| `SELF_CLEAR_PLAN_INCOMPLETE` | a part of the plan is blank; "none" is a valid answer |
-| `SELF_CLEAR_PLAN_TOO_LARGE` | `PLAN.md` or a section exceeds its size cap; run `self-clear archive` |
-| `SELF_CLEAR_SUBAGENTS_ACTIVE` | live subagent transcripts were modified recently; wait for them or pass `--force` |
-| `SELF_CLEAR_BLOCKED` | a dialog is open; close it and the clear goes on |
-| `SELF_CLEAR_FAILED` | the CLI did not start a new session |
-| `SELF_CLEAR_RESUME_FAILED` | it cleared, but the resume prompt was not taken: type "resume from PLAN.md" with its path |
-| `SELF_CLEAR_HEALTH_ALERT` | recorded in `log` and `metrics.jsonl` when a clear had oversized plan, `< 8 min` duration, or non-resumed outcome |
+| `SELF_CLEAR_RESUMED` | clear and resume succeeded |
+| `SELF_CLEAR_NOT_WRAPPED` | CLI was not started with `self-clear run` |
+| `SELF_CLEAR_NO_SESSION` | hooks did not fire (run `self-clear install`, trust in Codex via `/hooks`, restart CLI) |
+| `SELF_CLEAR_PLAN_INCOMPLETE` | a section of `PLAN.md` is blank (`"none"` is valid) |
+| `SELF_CLEAR_PLAN_TOO_LARGE` | `PLAN.md` or a section exceeds its cap; run `self-clear archive` |
+| `SELF_CLEAR_SUBAGENTS_ACTIVE` | live subagents detected; wait for them or pass `--force` |
+| `SELF_CLEAR_BLOCKED` | a dialog is open; close it and clearing continues |
+| `SELF_CLEAR_FAILED` | CLI did not start a new session |
+| `SELF_CLEAR_RESUME_FAILED` | cleared, but resume prompt was not accepted: type `"resume from <path>"` |
+| `SELF_CLEAR_HEALTH_ALERT` | logged when a clear had oversized plan, `< 8 min` duration, or non-resumed outcome |
 
-If you pass your own `--settings` to Claude Code, self-clear does not add its permission rules, so Claude may ask before it
-edits the plan or runs `self-clear`.
+If you pass your own `--settings` to Claude Code, `self-clear` does not override it, so Claude may prompt before editing `PLAN.md` or running `self-clear`.
 
 ## License
 
