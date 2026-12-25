@@ -12,6 +12,7 @@ For the agent, inside a session:
   self-clear plan                             the path of this session's PLAN.md
   self-clear archive                          move older/oversized PLAN.md entries to archive.md beside it
   self-clear context                          tokens in this session's context
+  self-clear recall "query" [--limit N]       search past PLAN.md and archive.md files (SQLite FTS5)
   self-clear savings [--days N] [--cli CLI]   quantify real token & cost savings from your session logs
   self-clear estimate [--turns N] [--cli CLI] instant what-if savings estimate (no transcripts needed)
   self-clear health [--last N]                check recent clear metrics and health alerts
@@ -22,7 +23,7 @@ For the agent, inside a session:
 # `run`: then you type /clear yourself, and the plan still comes back.
 #
 # A new CLI is one entry in CLIS, one in EVENTS, its line format in usage_in() and said_in(), and DEFAULTS["marks"].
-import datetime, errno, fcntl, glob, hashlib, json, os, pty, re, select, shutil, signal, subprocess, sys, termios, time, tty
+import datetime, errno, fcntl, glob, hashlib, json, os, pty, re, select, shutil, signal, sqlite3, subprocess, sys, termios, time, tty
 
 ROOT = os.path.expanduser(os.environ.get("SELF_CLEAR_HOME") or "~/.self-clear")
 STATE = os.path.join(ROOT, "state")
@@ -63,6 +64,7 @@ DEFAULTS = {
     "show_last_seconds": 120,     # how much of the old session is shown after a clear; 0 = nothing
     "show_last_user_messages": 5, # always keep up to N most recent human messages even if older than show_last_seconds
     "show_last_chars": 5000,
+    "show_anchors_chars": 900,    # deterministic entity anchors (files, errors, URLs, commits) extracted from transcript; 0 = off
     "clear_command": "/clear",
     "sections": {  # the parts of PLAN.md (newest first): heading, hint
         "Goal": "what this session is for, in one line (<= 300 chars)",
@@ -83,6 +85,7 @@ DEFAULTS = {
                  "current. To clear yourself, bring it up to date, then run `{command}` as the last command of a turn.",
         "restored": "From your plan file (read the whole file before you act on it):\n{content}",
         "last": "The end of the session before the clear:\n{log}\n(all of it: {transcript})",
+        "anchors": "Auto-captured anchors from before the clear (files, refs, errors):\n{anchors}",
         "shown": "Before the clear:\n{log}",  # drawn on your screen; the CLIs hide what a hook tells the model
         "save": "PLAN REMINDER: {tokens} tokens in context. Before you go on, bring {plan} up to date{blank}. After a clear "
                 "that file is all you have.",
@@ -531,6 +534,186 @@ def last_words(cfg, transcript):
     return "\n".join(kept[i] for i in order), "\n".join(kept[i] for i in order if combined[i][0] in ("user", "agent"))
 
 
+def extract_anchors(transcript, max_chars=900):
+    """Deterministically extract high-signal entity anchors (files, URLs/issues, git refs, recent errors) from the
+    previous transcript with zero LLM calls, so exact identifiers survive /clear even if omitted from PLAN.md."""
+    if not (transcript and max_chars > 0 and os.path.isfile(transcript)):
+        return ""
+    files, refs, errors = [], [], []
+    seen_f, seen_r, seen_e = set(), set(), set()
+    url_re = re.compile(r"https?://[^\s<>'\"`)\]]{8,140}")
+    ticket_re = re.compile(r"\b[A-Z]{2,8}-\d{1,6}\b")
+    sha_re = re.compile(r"\b(?:commit|HEAD|sha|@)\s+([0-9a-f]{7,12})\b", re.I)
+    err_re = re.compile(r"(?:Error:|Exception:|FAILED\s+\S+|AssertionError|SyntaxError|Traceback|exit code [1-9])")
+
+    def add_unique(lst, seen, item, limit):
+        if item and item not in seen and len(lst) < limit:
+            seen.add(item)
+            lst.append(item)
+
+    def scan_text(text):
+        for u in url_re.findall(text):
+            add_unique(refs, seen_r, u.rstrip(".,;"), 6)
+        for t in ticket_re.findall(text):
+            add_unique(refs, seen_r, t, 8)
+        for m in sha_re.findall(text):
+            add_unique(refs, seen_r, f"sha:{m}", 8)
+        for line in text.splitlines():
+            s = line.strip()
+            if s and err_re.search(s) and len(s) <= 220:
+                add_unique(errors, seen_e, s[:120], 4)
+
+    for row in tail(transcript):
+        # Extract structured file paths directly from tool calls across Claude, Codex, and agy
+        if row.get("type") == "assistant" and not row.get("isSidechain"):
+            for part in (row.get("message") or {}).get("content") or []:
+                if isinstance(part, dict) and part.get("type") == "tool_use":
+                    inp = part.get("input") or {}
+                    for k in ("file_path", "path", "target_file"):
+                        if isinstance(inp.get(k), str) and inp[k].strip():
+                            add_unique(files, seen_f, inp[k].strip(), 10)
+        elif "step_index" in row and row.get("type") == "PLANNER_RESPONSE":
+            for call in row.get("tool_calls") or []:
+                args = call.get("args") or {}
+                for k in ("Path", "file_path", "path", "TargetFile"):
+                    if isinstance(args.get(k), str) and args[k].strip():
+                        add_unique(files, seen_f, args[k].strip(), 10)
+        for who, text in said_in(row):
+            if who in ("user", "agent", "command", "result"):
+                scan_text(text)
+        if len(files) >= 10 and len(refs) >= 8 and len(errors) >= 4:
+            break
+
+    lines = []
+    if files:
+        lines.append("- Files: " + ", ".join(files))
+    if refs:
+        lines.append("- Refs: " + ", ".join(refs))
+    if errors:
+        lines.append("- Recent errors:\n" + "\n".join(f"  - {e}" for e in errors))
+    out = "\n".join(lines).strip()
+    return out[:max_chars] + (" [...]" if len(out) > max_chars else "") if out else ""
+
+
+# ---------------------------------------------------------------- recall: zero-dep SQLite FTS5 search over plans & archives
+
+def _recall_files():
+    """All PLAN.md and archive.md files known to self-clear."""
+    found = set(glob.glob(os.path.join(ROOT, "plans", "*", "*.md")))
+    for p in glob.glob(os.path.join(STATE, "session", "*")):
+        try:
+            plan = read(p).strip()
+            if plan and os.path.isfile(plan):
+                found.add(plan)
+                arch = os.path.join(os.path.dirname(plan), "archive.md")
+                if os.path.isfile(arch):
+                    found.add(arch)
+        except OSError:
+            continue
+    return sorted(found)
+
+
+def _chunk_markdown(text):
+    """Split a markdown file into (heading, body) sections for section-level FTS indexing."""
+    sections, heading, buf = [], "Header", []
+    for line in text.splitlines():
+        if re.match(r"^#{1,3}\s+", line):
+            if buf and "\n".join(buf).strip():
+                sections.append((heading, "\n".join(buf).strip()))
+            heading, buf = line.lstrip("# ").strip(), []
+        else:
+            buf.append(line)
+    if buf and "\n".join(buf).strip():
+        sections.append((heading, "\n".join(buf).strip()))
+    return sections
+
+
+def recall_search(query, limit=8):
+    """Search across all PLAN.md and archive.md files using stdlib SQLite FTS5 (auto-indexed by mtime)."""
+    query = (query or "").strip()
+    if not query:
+        raise Refused("SELF_CLEAR_USAGE: provide a search query: `self-clear recall \"topic\"`")
+    os.makedirs(ROOT, exist_ok=True)
+    db_path = os.path.join(ROOT, "recall.db")
+    files = _recall_files()
+    if not files:
+        return []
+    try:
+        conn = sqlite3.connect(db_path)
+        conn.execute("CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, mtime REAL)")
+        conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(path UNINDEXED, heading, body)")
+        indexed = dict(conn.execute("SELECT path, mtime FROM files").fetchall())
+        live = set(files)
+        for stale in set(indexed) - live:
+            conn.execute("DELETE FROM chunks WHERE path = ?", (stale,))
+            conn.execute("DELETE FROM files WHERE path = ?", (stale,))
+        for path in files:
+            try:
+                mt = os.path.getmtime(path)
+            except OSError:
+                continue
+            if indexed.get(path) == mt:
+                continue
+            conn.execute("DELETE FROM chunks WHERE path = ?", (path,))
+            for heading, body in _chunk_markdown(read(path)):
+                conn.execute("INSERT INTO chunks(path, heading, body) VALUES (?, ?, ?)", (path, heading, body))
+            conn.execute("INSERT OR REPLACE INTO files(path, mtime) VALUES (?, ?)", (path, mt))
+        conn.commit()
+        # Safe FTS5 query: quote bare tokens if raw query has syntax chars like '-' or '/'
+        fts_q = query if any(op in query for op in (" OR ", " AND ", '"', "*")) else " ".join(f'"{t}"' for t in query.split())
+        rows = conn.execute(
+            "SELECT path, heading, snippet(chunks, 2, '[', ']', ' ... ', 28), bm25(chunks) "
+            "FROM chunks WHERE chunks MATCH ? ORDER BY bm25(chunks) LIMIT ?",
+            (fts_q, limit),
+        ).fetchall()
+        conn.close()
+        return [{"path": p, "heading": h, "snippet": s, "score": round(float(sc), 3)} for p, h, s, sc in rows]
+    except sqlite3.OperationalError:
+        # Fallback if SQLite was compiled without FTS5: fast pure-Python case-insensitive substring match
+        terms = [t.lower() for t in query.split() if t]
+        hits = []
+        for path in files:
+            for heading, body in _chunk_markdown(read(path)):
+                hay = f"{heading}\n{body}".lower()
+                if all(t in hay for t in terms):
+                    hits.append({"path": path, "heading": heading, "snippet": body[:240], "score": 0.0})
+                    if len(hits) >= limit:
+                        return hits
+        return hits
+
+
+def show_recall(argv):
+    limit, as_json, parts, i = 8, False, [], 0
+    while i < len(argv):
+        if argv[i] == "--limit" and i + 1 < len(argv):
+            try:
+                limit = int(argv[i + 1])
+            except ValueError:
+                raise Refused("SELF_CLEAR_USAGE: --limit expects an integer")
+            i += 2
+        elif argv[i] == "--json":
+            as_json = True
+            i += 1
+        elif argv[i].startswith("-"):
+            raise Refused("SELF_CLEAR_USAGE: use `self-clear recall \"query\" [--limit N] [--json]`")
+        else:
+            parts.append(argv[i])
+            i += 1
+    query = " ".join(parts).strip()
+    hits = recall_search(query, limit=limit)
+    if as_json:
+        print(json.dumps({"query": query, "hits": hits}, indent=2))
+        return 0
+    if not hits:
+        print(f"No matches for {query!r} across saved PLAN.md / archive.md files.")
+        return 0
+    print(f"{len(hits)} match(es) for {query!r}:")
+    for h in hits:
+        print(f"\n- {h['path']}  [{h['heading']}]")
+        print(f"  {h['snippet'].replace(chr(10), ' ')}")
+    return 0
+
+
 # ---------------------------------------------------------------- hooks
 
 def tell_runner(pid, event):
@@ -583,6 +766,9 @@ def on_start(cfg, cli, pid, payload):
     if log:
         out.append(fill(texts["last"], log=log, transcript=before))
         payload["show"] = fill(texts["shown"], log=chat) if chat else ""
+    anchors = extract_anchors(before, int(cfg.get("show_anchors_chars") or 0)) if before else ""
+    if anchors:
+        out.append(fill(texts["anchors"], anchors=anchors))
     return "\n\n".join(out)
 
 
@@ -1365,6 +1551,8 @@ def main(argv):
         return show_savings(rest)
     elif name == "estimate":
         return show_estimate(rest)
+    elif name == "recall":
+        return show_recall(rest)
     elif name == "context" and not rest:
         record = current()
         tokens, window = context(record["transcript"])

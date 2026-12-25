@@ -235,6 +235,42 @@ def test_estimate_savings_works_without_transcripts(sc, capsys):
     assert json.loads(capsys.readouterr().out)["cli"] == "codex"
 
 
+def test_deterministic_entity_anchors_injected_on_clear(sc, tmp_path):
+    log = tmp_path / "old.jsonl"
+    log.write_text("\n".join([
+        json.dumps({"type": "assistant", "timestamp": "2026-01-01T10:03:00Z", "message": {"content": [
+            {"type": "tool_use", "name": "Edit", "input": {"file_path": "/repo/src/auth.py"}},
+            {"type": "text", "text": "Fixed ABC-42 at commit deadbeef1 (see https://example.com/pr/9)"},
+        ]}}),
+        json.dumps({"type": "user", "timestamp": "2026-01-01T10:03:05Z", "message": {"content": [
+            {"type": "tool_result", "content": "FAILED tests/test_auth.py::test_login\nAssertionError: token expired"},
+        ]}}),
+    ]))
+    start(sc, A, "claude", transcript=log)
+    plan_of(sc).write_text(FILLED)
+    text, _ = start(sc, B, "claude", source="clear")
+    assert "Auto-captured anchors" in text
+    for expected in ("/repo/src/auth.py", "ABC-42", "sha:deadbeef1", "https://example.com/pr/9", "AssertionError: token expired"):
+        assert expected in text
+
+
+def test_recall_searches_plans_and_archives_with_sqlite_fts5(sc, capsys):
+    start(sc, A)
+    plan = plan_of(sc)
+    plan.write_text(FILLED.replace("no new deps", "use postgres advisory locks for billing"))
+    arch = plan.parent / "archive.md"
+    arch.write_text("# Archived\n\n## Archived 2026-01-01\n- Rejected Redis lock because of failover race\n")
+
+    hits = sc.recall_search("advisory locks")
+    assert len(hits) == 1 and hits[0]["path"] == str(plan) and "Key decisions" in hits[0]["heading"]
+    arch_hits = sc.recall_search("failover race")
+    assert len(arch_hits) == 1 and arch_hits[0]["path"] == str(arch)
+
+    assert sc.show_recall(["failover", "race", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert len(out["hits"]) == 1 and "failover" in out["hits"][0]["snippet"].lower()
+
+
 def test_clear_leaves_one_line_for_the_runner_and_a_user_message_calls_it_off(sc, tmp_path, monkeypatch):
     start(sc, A)
     plan_of(sc).write_text(FILLED)

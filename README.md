@@ -83,6 +83,8 @@ A program cannot press keys in the terminal it runs in. `self-clear run` starts 
 - Preserves unsent text you had typed and puts it back after the resume.
 - Cancels cleanly if you send a message before the clear fires (Claude Code and Codex).
 - Refuses to clear while live subagents are running unless `--force` is passed.
+- Deterministically extracts **entity anchors** (touched file paths, ticket/URL refs, commit SHAs, recent errors) before every clear with zero LLM cost—so exact identifiers survive even if omitted from `PLAN.md`.
+- Includes zero-dep **SQLite FTS5 recall** (`self-clear recall "topic"`) across all past `PLAN.md` and `archive.md` files with no vector DB or MCP schema bloat.
 - Leaves background runs (`claude -p`, `codex exec`) untouched.
 
 Nothing leaves your machine. Plans, archives, metrics, and state are plain files in `~/.self-clear`.
@@ -118,6 +120,7 @@ Then work normally. The agent clears itself when context hits the clear mark or 
 | `self-clear [--force] -m "note"` | same, with a resume note (or `--force` to bypass subagent guard) |
 | `self-clear plan` | path of this session's `PLAN.md` |
 | `self-clear archive` | compact `PLAN.md` to <= 14 KB, moving older entries into `archive.md` beside it |
+| `self-clear recall "query" [--limit N]` | zero-dep SQLite FTS5 search across all past `PLAN.md` and `archive.md` files |
 | `self-clear context` | tokens currently in context |
 | `self-clear savings [--days N] [--cli CLI]` | quantify real token, quota %, and API-equivalent `$` savings from your transcripts |
 | `self-clear estimate [--turns N] [--cli CLI]` | instant what-if savings estimate (works without transcripts or installing) |
@@ -157,6 +160,7 @@ Then work normally. The agent clears itself when context hits the clear mark or 
 | `show_last_seconds` | 120 | seconds of previous session restored (`0` disables) |
 | `show_last_user_messages` | 5 | verbatim human messages always preserved even if older than `show_last_seconds` |
 | `show_last_chars` | 5000 | budget for restored chat + commands (human messages prioritized) |
+| `show_anchors_chars` | 900 | deterministic entity anchors (files, refs, SHAs, errors) injected after clear (`0` disables) |
 | `clear_command` | `/clear` | command typed to clear |
 | `texts.*` | | customizable hook & resume templates |
 

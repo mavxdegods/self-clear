@@ -23,9 +23,11 @@ You may clear your own session. It only works if your plan stays concise and let
 3. **Clear.** Run `self-clear` as the last command of your turn, then end the turn. `self-clear -m "..."` adds a short note
    to the resume message (it does not replace the plan). `self-clear` refuses with `SELF_CLEAR_SUBAGENTS_ACTIVE` if live
    subagents are running (wait for them, or pass `--force` only if intentional).
-4. **Resume.** Your bounded `PLAN.md` plus the last 2 minutes of chat and the user's last 5 verbatim messages come back
-   automatically. Read the plan, check what was in flight, take the next action, and tell the user in one line that you
-   cleared.
+4. **Resume.** Your bounded `PLAN.md`, deterministic entity anchors (touched files, ticket/URL refs, SHAs, recent errors),
+   and the last 2 minutes of chat + the user's last 5 verbatim messages come back automatically. Read the plan, check what
+   was in flight, take the next action, and tell the user in one line that you cleared.
+5. **Recall past sessions.** Before re-asking the user or redoing earlier work, run `self-clear recall "<topic>"` to search
+   archived plans across sessions (instant local SQLite FTS5 search).
 
 If it answers `SELF_CLEAR_NOT_WRAPPED`, you cannot clear yourself in this session. Ask the user to type `/clear`; the plan
 comes back by itself. Use `self-clear health` to inspect recent clear metrics and alerts.
