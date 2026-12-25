@@ -65,6 +65,7 @@ DEFAULTS = {
     "show_last_user_messages": 5, # always keep up to N most recent human messages even if older than show_last_seconds
     "show_last_chars": 5000,
     "show_anchors_chars": 900,    # deterministic entity anchors (files, errors, URLs, commits) extracted from transcript; 0 = off
+    "auto_recall_chars": 0,       # opt-in: auto-inject matching archived/past plan hits on user prompts (e.g. 1200); 0 = off
     "clear_command": "/clear",
     "sections": {  # the parts of PLAN.md (newest first): heading, hint
         "Goal": "what this session is for, in one line (<= 300 chars)",
@@ -86,6 +87,7 @@ DEFAULTS = {
         "restored": "From your plan file (read the whole file before you act on it):\n{content}",
         "last": "The end of the session before the clear:\n{log}\n(all of it: {transcript})",
         "anchors": "Auto-captured anchors from before the clear (files, refs, errors):\n{anchors}",
+        "recalled": "Recalled from archived/past plans (auto-recall):\n{hits}",
         "shown": "Before the clear:\n{log}",  # drawn on your screen; the CLIs hide what a hook tells the model
         "save": "PLAN REMINDER: {tokens} tokens in context. Before you go on, bring {plan} up to date{blank}. After a clear "
                 "that file is all you have.",
@@ -772,14 +774,65 @@ def on_start(cfg, cli, pid, payload):
     return "\n\n".join(out)
 
 
+_STOPWORDS = frozenset({
+    "the", "and", "for", "that", "this", "with", "from", "have", "what", "when", "where", "which", "would", "could",
+    "should", "about", "there", "their", "these", "those", "into", "just", "like", "make", "please", "also", "then",
+    "than", "them", "they", "your", "does", "dont", "cant", "will", "been", "being", "were", "here", "only", "more",
+})
+
+
+def auto_recall_for_prompt(cfg, sid, current_plan, prompt_text):
+    """Opt-in auto-recall on UserPromptSubmit: injects top BM25 matches from archive.md / other plans,
+    skipping short chatter, skipping current_plan, and deduplicating per session."""
+    budget = int(cfg.get("auto_recall_chars") or 0)
+    if budget <= 0 or not (sid and prompt_text):
+        return ""
+    tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9_./-]{3,}", prompt_text)]
+    terms = list(dict.fromkeys(t for t in tokens if t not in _STOPWORDS and not t.isdigit()))
+    if len(terms) < 3:
+        return ""
+    query = " OR ".join(f'"{t}"' for t in terms[:8])
+    try:
+        hits = recall_search(query, limit=6)
+    except Exception:
+        return ""
+    cur_real = os.path.realpath(current_plan) if current_plan else ""
+    seen_path = os.path.join(STATE, "recalled", re.sub(r"[^\w-]", "", sid))
+    already = set(read_json(seen_path).get("keys") or [])
+    chosen, used = [], 0
+    for h in hits:
+        if cur_real and os.path.realpath(h["path"]) == cur_real:
+            continue  # current PLAN.md is already in context
+        key = f"{h['path']}::{h['heading']}"
+        if key in already:
+            continue
+        line = f"- {os.path.basename(os.path.dirname(h['path']))}/{os.path.basename(h['path'])} [{h['heading']}]: {h['snippet'].replace(chr(10), ' ')}"
+        if chosen and used + len(line) + 1 > budget:
+            break
+        chosen.append((key, line[:budget]))
+        used += len(line) + 1
+        if len(chosen) >= 3:
+            break
+    if not chosen:
+        return ""
+    already.update(k for k, _ in chosen)
+    write(seen_path, json.dumps({"keys": sorted(already)}))
+    return "\n".join(line for _, line in chosen)
+
+
 def on_prompt(cfg, cli, pid, payload):
-    session(cfg, cli, pid, payload)
+    record, _ = session(cfg, cli, pid, payload)
     folder = tell_runner(pid, "prompt")
     request = folder and os.path.join(folder, "request")
+    out = []
     if request and os.path.exists(request):  # the turn that asked for the clear was interrupted, or the user spoke up
         os.remove(request)
-        return fill(cfg["texts"]["cancelled"], command=command())
-    return None
+        out.append(fill(cfg["texts"]["cancelled"], command=command()))
+    if record and payload.get("prompt"):
+        recalled = auto_recall_for_prompt(cfg, payload["sid"], record.get("plan"), payload["prompt"])
+        if recalled:
+            out.append(fill(cfg["texts"]["recalled"], hits=recalled))
+    return "\n\n".join(out) if out else None
 
 
 def mark(value, window):
@@ -841,6 +894,7 @@ def hook(event):
         native = raw.get("hook_event_name") or ""
         if cli and terminal and sid and not subagent:  # a background run has nobody to clear for
             payload = {"sid": sid, "source": raw.get("source") or "", "cancelled": raw.get("terminationReason") == "USER_CANCELED",
+                       "prompt": raw.get("prompt") or raw.get("user_prompt") or raw.get("lastUserInput") or "",
                        "transcript": raw.get("transcript_path") or raw.get("transcriptPath") or "",
                        "cwd": raw.get("cwd") or (raw.get("workspacePaths") or [os.getcwd()])[0]}
             text = {"start": on_start, "prompt": on_prompt, "tool": on_tool, "stop": on_stop}[event](config(), cli, pid, payload)

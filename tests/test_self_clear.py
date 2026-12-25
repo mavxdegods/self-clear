@@ -271,6 +271,29 @@ def test_recall_searches_plans_and_archives_with_sqlite_fts5(sc, capsys):
     assert len(out["hits"]) == 1 and "failover" in out["hits"][0]["snippet"].lower()
 
 
+def test_opt_in_auto_recall_on_prompt_is_off_by_default_and_deduped_when_on(sc):
+    start(sc, A)
+    plan = plan_of(sc)
+    plan.write_text(FILLED.replace("no new deps", "active session advisory locks"))
+    (plan.parent / "archive.md").write_text("# Archived\n\n## Archived 2026-01-01\n- Rejected Redis lock because of failover race\n")
+
+    # Off by default (auto_recall_chars == 0)
+    p = {**payload(A), "prompt": "why did we reject redis failover race earlier?"}
+    assert sc.on_prompt(sc.config(), "claude", 7, p) is None
+
+    # Turn on opt-in auto_recall_chars
+    sc.write(sc.CONFIG, json.dumps({"auto_recall_chars": 1200}))
+    cfg = sc.config()
+    # Short chatter is skipped
+    assert sc.on_prompt(cfg, "claude", 7, {**payload(A), "prompt": "ok do it"}) is None
+    # Matching archived memory is injected once, then deduplicated on repeat
+    first = sc.on_prompt(cfg, "claude", 7, p)
+    assert first and "auto-recall" in first and "failover" in first.lower()
+    assert sc.on_prompt(cfg, "claude", 7, p) is None
+    # Current session's own PLAN.md is never duplicated by auto-recall
+    assert sc.on_prompt(cfg, "claude", 7, {**payload(A), "prompt": "tell me about active session advisory locks"}) is None
+
+
 def test_clear_leaves_one_line_for_the_runner_and_a_user_message_calls_it_off(sc, tmp_path, monkeypatch):
     start(sc, A)
     plan_of(sc).write_text(FILLED)

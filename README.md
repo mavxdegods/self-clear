@@ -84,7 +84,7 @@ A program cannot press keys in the terminal it runs in. `self-clear run` starts 
 - Cancels cleanly if you send a message before the clear fires (Claude Code and Codex).
 - Refuses to clear while live subagents are running unless `--force` is passed.
 - Deterministically extracts **entity anchors** (touched file paths, ticket/URL refs, commit SHAs, recent errors) before every clear with zero LLM cost—so exact identifiers survive even if omitted from `PLAN.md`.
-- Includes zero-dep **SQLite FTS5 recall** (`self-clear recall "topic"`) across all past `PLAN.md` and `archive.md` files with no vector DB or MCP schema bloat.
+- Includes zero-dep **SQLite FTS5 recall** (`self-clear recall "topic"`) across all past `PLAN.md` and `archive.md` files—plus optional opt-in **auto-recall** on user prompts (`auto_recall_chars: 1200`), deduplicated per session and capped to prevent bloat.
 - Leaves background runs (`claude -p`, `codex exec`) untouched.
 
 Nothing leaves your machine. Plans, archives, metrics, and state are plain files in `~/.self-clear`.
@@ -161,6 +161,7 @@ Then work normally. The agent clears itself when context hits the clear mark or 
 | `show_last_user_messages` | 5 | verbatim human messages always preserved even if older than `show_last_seconds` |
 | `show_last_chars` | 5000 | budget for restored chat + commands (human messages prioritized) |
 | `show_anchors_chars` | 900 | deterministic entity anchors (files, refs, SHAs, errors) injected after clear (`0` disables) |
+| `auto_recall_chars` | 0 | **opt-in** auto-recall: set e.g. `1200` to auto-inject matching `archive.md` / past plan hits on user prompts (deduped per session) |
 | `clear_command` | `/clear` | command typed to clear |
 | `texts.*` | | customizable hook & resume templates |
 
