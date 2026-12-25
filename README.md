@@ -35,7 +35,8 @@ One zero-dependency Python file covering the full coding-agent context lifecycle
 | **Last 2 min + last 5 user msgs** | Restores the tail of the previous session alongside your last 5 verbatim messages even if the agent ran tools for minutes after you spoke. |
 | **SQLite FTS5 recall + opt-in auto-recall** | Instant BM25 search (`self-clear recall "topic"`) across all past `PLAN.md` and `archive.md` files via stdlib `sqlite3`, plus opt-in `auto_recall_chars` on user prompts (deduped per session). |
 | **Real-data `savings` & `estimate`** | Quantify exact tokens, quota %, and Opus 5.6 API-equivalent `$` saved on your real transcripts (`self-clear savings`) or run instant what-if math (`self-clear estimate`). |
-| **Safety guards & health alerts** | Pauses while you are typing, never answers open dialogs, restores unsent drafts, blocks clearing while subagents run (`--force` to override), and logs `metrics.jsonl` / `self-clear health`. |
+| **Cross-CLI takeover & trace** | Switch mid-project between Claude Code, Codex, and `agy` (`self-clear takeover <old-sid>`) adopting the exact same `PLAN.md` + `archive.md` + recall DB, and inspect multi-clear chains via `self-clear trace`. |
+| **Safe background-job handling** | Clears are never forced — agents can defer if active jobs would be harmed. When armed, `self-clear` waits for running commands to finish before clearing, snapshots standing crons/logs for Turn 1 resume, pauses while you type, never answers open dialogs, blocks on live subagents (`--force` to override), and logs `metrics.jsonl` / `self-clear health`. |
 
 ---
 
@@ -102,14 +103,15 @@ curl -sL https://raw.githubusercontent.com/mavxdegods/self-clear/main/self-clear
 
 A program cannot press keys in the terminal it runs in. `self-clear run` starts your CLI inside a pseudo-terminal and passes everything through. The CLI's own hooks report when a turn ends, a session starts, and a prompt is accepted, so it never guesses from screen text.
 
-- Waits for the turn to end and pauses while you are actively typing.
-- Verifies its typed word appears in the prompt box before pressing Enter, so it never answers an open dialog.
-- Preserves unsent text you had typed and puts it back after the resume.
+- Clears are **never forced** — agents always have the option to defer if clearing right now would harm active background jobs (keep jobs inside the CLI harness).
+- Waits for the turn and any running in-harness background commands (`Claude` / `agy`) to finish before clearing, and snapshots standing crons/logs for Turn 1 resume.
+- Pauses while you are actively typing, verifies its typed word appears in the prompt box before pressing Enter (never answers an open dialog), and restores unsent drafts after resume.
 - Cancels cleanly if you send a message before the clear fires (Claude Code and Codex).
 - Refuses to clear while live subagents are running unless `--force` is passed.
 - Deterministically extracts **entity anchors** (touched file paths, ticket/URL refs, commit SHAs, recent errors) before every clear with zero LLM cost—so exact identifiers survive even if omitted from `PLAN.md`.
-- Includes zero-dep **SQLite FTS5 recall** (`self-clear recall "topic"`) across all past `PLAN.md` and `archive.md` files—plus optional opt-in **auto-recall** on user prompts (`auto_recall_chars: 1200`), deduplicated per session and capped to prevent bloat.
+- Includes zero-dep **SQLite FTS5 recall** (`self-clear recall "topic"`), opt-in **auto-recall** (`auto_recall_chars: 1200`), and **cross-CLI `takeover` / `trace`** so switching CLIs mid-project (e.g. hitting a quota limit) carries the same `PLAN.md` and lineage forward.
 - Leaves background runs (`claude -p`, `codex exec`) untouched.
+- **Tip for small Turn-1 baselines:** keep your repo's `AGENTS.md` / `CLAUDE.md` lean (`<= 15 KB`, no appended progress diaries) so every clear starts sharp instead of re-reading tens of thousands of tokens on Turn 1.
 
 Nothing leaves your machine. Plans, archives, metrics, and state are plain files in `~/.self-clear`.
 
@@ -145,6 +147,8 @@ Then work normally. The agent clears itself when context hits the clear mark or 
 | `self-clear plan` | path of this session's `PLAN.md` |
 | `self-clear archive` | compact `PLAN.md` to <= 14 KB, moving older entries into `archive.md` beside it |
 | `self-clear recall "query" [--limit N]` | zero-dep SQLite FTS5 search across all past `PLAN.md` and `archive.md` files |
+| `self-clear takeover <old-session-id>` | adopt an older session's `PLAN.md` + last turns + anchors across Claude / Codex / `agy` |
+| `self-clear trace [session-id] [--depth N]` | trace the multi-clear / cross-CLI lineage chain |
 | `self-clear context` | tokens currently in context |
 | `self-clear savings [--days N] [--cli CLI]` | quantify real token, quota %, and API-equivalent `$` savings from your transcripts |
 | `self-clear estimate [--turns N] [--cli CLI]` | instant what-if savings estimate (works without transcripts or installing) |

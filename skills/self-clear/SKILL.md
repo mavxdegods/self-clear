@@ -20,14 +20,22 @@ You may clear your own session. It only works if your plan stays concise and let
    Write `"none"` under a part that has nothing. If `PLAN.md` exceeds its size cap (16 KB total or any section cap),
    `self-clear` automatically archives older/superseded entries into `archive.md` right beside `PLAN.md` before clearing
    (or run `self-clear archive` manually anytime) so 100% of `PLAN.md` restores with zero silent truncation.
-3. **Clear.** Run `self-clear` as the last command of your turn, then end the turn. `self-clear -m "..."` adds a short note
-   to the resume message (it does not replace the plan). `self-clear` refuses with `SELF_CLEAR_SUBAGENTS_ACTIVE` if live
-   subagents are running (wait for them, or pass `--force` only if intentional).
+3. **Clear (never forced — safe with background jobs).** You always have the option to skip or defer clearing if doing so
+   would harm active background jobs, long-running monitors, or critical in-flight work (keep background jobs inside the
+   CLI harness rather than detached `nohup`/`setsid`). When you are ready, run `self-clear` as the last command of your
+   turn, then end the turn. `self-clear -m "..."` adds a short note to the resume message (it does not replace the plan).
+   - **Active background commands:** `self-clear` automatically waits for running commands (`Claude` / `agy`) to finish
+     before sending `/clear`, and snapshots any standing crons/logs so the resumed turn can re-arm or re-attach without
+     re-running work.
+   - **Active subagents:** refuses with `SELF_CLEAR_SUBAGENTS_ACTIVE` while live subagents are running (wait for them, or
+     pass `--force` only if intentional).
 4. **Resume.** Your bounded `PLAN.md`, deterministic entity anchors (touched files, ticket/URL refs, SHAs, recent errors),
-   and the last 2 minutes of chat + the user's last 5 verbatim messages come back automatically. Read the plan, check what
-   was in flight, take the next action, and tell the user in one line that you cleared.
-5. **Recall past sessions.** Before re-asking the user or redoing earlier work, run `self-clear recall "<topic>"` to search
-   archived plans across sessions (instant local SQLite FTS5 search).
+   open background tasks / standing crons, and the last 2 minutes of chat + the user's last 5 verbatim messages come back
+   automatically. Read the plan, check what was in flight, take the next action, and tell the user in one line that you cleared.
+5. **Recall, takeover & trace.**
+   - Search archived plans across sessions (local SQLite FTS5): `self-clear recall "<topic>"`
+   - Take over an older session from another CLI (Claude ↔ Codex ↔ agy): `self-clear takeover <old-session-id>`
+   - Trace the multi-clear / cross-CLI lineage chain: `self-clear trace [session-id]`
 
 If it answers `SELF_CLEAR_NOT_WRAPPED`, you cannot clear yourself in this session. Ask the user to type `/clear`; the plan
 comes back by itself. Use `self-clear health` to inspect recent clear metrics and alerts.

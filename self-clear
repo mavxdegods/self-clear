@@ -13,6 +13,8 @@ For the agent, inside a session:
   self-clear archive                          move older/oversized PLAN.md entries to archive.md beside it
   self-clear context                          tokens in this session's context
   self-clear recall "query" [--limit N]       search past PLAN.md and archive.md files (SQLite FTS5)
+  self-clear takeover <old-session-id>        adopt another CLI's session (PLAN.md + last turns + anchors)
+  self-clear trace [session-id] [--depth N]   trace multi-clear / cross-CLI lineage chain
   self-clear savings [--days N] [--cli CLI]   quantify real token & cost savings from your session logs
   self-clear estimate [--turns N] [--cli CLI] instant what-if savings estimate (no transcripts needed)
   self-clear health [--last N]                check recent clear metrics and health alerts
@@ -88,13 +90,15 @@ DEFAULTS = {
         "restored": "From your plan file (read the whole file before you act on it):\n{content}",
         "last": "The end of the session before the clear:\n{log}\n(all of it: {transcript})",
         "anchors": "Auto-captured anchors from before the clear (files, refs, errors):\n{anchors}",
+        "tasks": "Open background tasks / standing crons from before the clear (re-attach or re-arm without re-running):\n{tasks}",
         "recalled": "Recalled from archived/past plans (auto-recall):\n{hits}",
         "shown": "Before the clear:\n{log}",  # drawn on your screen; the CLIs hide what a hook tells the model
         "save": "PLAN REMINDER: {tokens} tokens in context. Before you go on, bring {plan} up to date{blank}. After a clear "
                 "that file is all you have.",
         "clear": "CONTEXT REMINDER: {tokens} tokens in context. Nothing is forced: finish what you are doing and answer the "
-                 "user first. At the next good stopping point bring {plan} up to date{blank}, then run `{command}` as the "
-                 "last command of that turn.",
+                 "user first (and you may defer/skip clearing if it would harm active background jobs). At the next good "
+                 "stopping point bring {plan} up to date{blank}, then run `{command}` as the last command of that turn "
+                 "(it waits for running commands to finish and carries standing crons/logs into the resumed session).",
         "resume": "resume from {plan} (sent by self-clear after a clear): read that file, check whatever it says is in flight, "
                   "take the next action, and tell the user in one line that you cleared.{note}",
         "cancelled": "Your self-clear was called off because the user sent a message. Answer it, then run `{command}` again "
@@ -736,6 +740,169 @@ def tell_runner(pid, event):
     return None
 
 
+def lineage_path():
+    return os.path.join(STATE, "lineage.json")
+
+
+def record_lineage(sid, parent_sid=None, cli=None, plan=None, transcript=None):
+    """Persist parent links and per-session metadata for `trace` and cross-CLI `takeover`."""
+    if not sid:
+        return
+    data = read_json(lineage_path())
+    parents = data.setdefault("parents", {})
+    meta = data.setdefault("meta", {})
+    if parent_sid and parent_sid != sid:
+        parents[sid] = parent_sid
+    entry = meta.get(sid) or {}
+    if cli:
+        entry["cli"] = cli
+    if plan:
+        entry["plan"] = plan
+    if transcript:
+        entry["transcript"] = transcript
+    entry.setdefault("ts", time.time())
+    meta[sid] = entry
+    write(lineage_path(), json.dumps(data, indent=2))
+
+
+def open_background_tasks(transcript):
+    """Inspect a Claude Code or agy transcript for running short commands and standing crons/schedules.
+    Returns {"running": [dict, ...], "schedules": [dict, ...]}."""
+    empty = {"running": [], "schedules": []}
+    if not (transcript and os.path.isfile(transcript)):
+        return empty
+    running, schedules = [], []
+    now = time.time()
+
+    # 1. agy background tasks (task-<N>) and recurring Cron schedules
+    agy_started, agy_finished = {}, set()
+    # 2. Claude Code run_in_background / Monitor / CronCreate
+    cl_started, cl_ids, cl_ended = {}, {}, set()
+
+    for d in reversed(list(tail(transcript))):
+        content = d.get("content") or ""
+        if isinstance(content, str) and "task-" in content:
+            for m in re.finditer(r"task id:\s*([\w-]+/task-\d+)", content):
+                tid = m.group(1)
+                log_m = re.search(r"file://(\S+/tasks/task-\d+\.log|\S+/task-\d+\.log)", content)
+                is_cron = bool(re.search(r"\bCron:\s", content))
+                is_timer = bool(re.search(r"\bTimer:\s", content))
+                agy_started[tid] = {
+                    "id": tid,
+                    "kind": "schedule" if is_cron else ("timer" if is_timer else "task"),
+                    "log": log_m.group(1) if log_m else "",
+                    "desc": content.replace("\n", " ")[:180],
+                }
+            for m in re.finditer(r'"taskId":\s*"([\w-]+/task-\d+)"', content):
+                tid = m.group(1)
+                if tid not in agy_started:
+                    is_sched = ('"toolName": "schedule"' in content or '"toolName":  "schedule"' in content) and "Cron:" in content
+                    desc_m = re.search(r'"description":\s*"([^"]{1,220})"', content)
+                    log_m = re.search(r"file://(\S+/tasks/task-\d+\.log|\S+/task-\d+\.log)", content)
+                    agy_started[tid] = {
+                        "id": tid,
+                        "kind": "schedule" if is_sched else "task",
+                        "log": log_m.group(1) if log_m else "",
+                        "desc": (desc_m.group(1) if desc_m else "")[:180],
+                    }
+            for m in re.finditer(
+                r'Task id "([\w-]+/task-\d+)" finished|Task "([\w-]+/task-\d+)" cancelled|'
+                r"Task:\s*([\w-]+/task-\d+)\s+Status:\s*(?:DONE|FAILED|CANCELLED|EXITED)",
+                content,
+            ):
+                agy_finished.add(next(g for g in m.groups() if g))
+            for m in re.finditer(r"sender=([\w-]+/task-\d+)\b", content):
+                if agy_started.get(m.group(1), {}).get("kind") == "timer":
+                    agy_finished.add(m.group(1))
+        msg_content = (d.get("message") or {}).get("content")
+        if msg_content:
+            texts = [msg_content] if isinstance(msg_content, str) else []
+            for x in msg_content if isinstance(msg_content, list) else []:
+                if not isinstance(x, dict):
+                    continue
+                inp = x.get("input") or {}
+                if x.get("type") == "tool_use" and (x.get("name") in ("Monitor", "CronCreate") or inp.get("run_in_background")):
+                    what = inp.get("description") or inp.get("cron") or inp.get("command") or inp.get("prompt") or ""
+                    cl_started[x["id"]] = (x["name"], str(what).replace("\n", " ")[:160])
+                elif x.get("type") == "tool_result" and x.get("tool_use_id") in cl_started:
+                    m = re.search(r"(?:task|ID):?\s*`?([\w-]{6,})", str(x.get("content")))
+                    if m:
+                        cl_ids[x["tool_use_id"]] = m.group(1)
+                elif x.get("type") == "text":
+                    texts.append(x.get("text", ""))
+            for t in texts:
+                for m in re.finditer(r"<tool-use-id>(\w+)</tool-use-id>.*?<status>(\w+)</status>", t, re.S):
+                    if m.group(2) != "running":
+                        cl_ended.add(m.group(1))
+
+    for tid, info in agy_started.items():
+        if tid in agy_finished or info["kind"] == "timer":
+            continue
+        if info["kind"] == "schedule":
+            schedules.append(info)
+        else:
+            log_p = info.get("log") or ""
+            if log_p and os.path.isfile(log_p):
+                try:
+                    if now - os.path.getmtime(log_p) > 1800:
+                        continue
+                except OSError:
+                    pass
+            running.append(info)
+
+    for k, (kind, what) in cl_started.items():
+        if k in cl_ended and kind != "CronCreate":
+            continue
+        tid = cl_ids.get(k, k)
+        if kind == "CronCreate":
+            schedules.append({"id": tid, "kind": "schedule", "log": "", "desc": f"CronCreate ({tid}): {what}"})
+        else:
+            out = glob.glob(f"/private/tmp/claude-*/*/*/tasks/{tid}.output") or glob.glob(f"/tmp/claude-*/*/*/tasks/{tid}.output")
+            if out and os.path.isfile(out[0]) and now - os.path.getmtime(out[0]) <= 600:
+                running.append({"id": tid, "kind": "task", "log": out[0], "desc": f"{kind} ({tid}): {what}"})
+
+    return {"running": running, "schedules": schedules}
+
+
+def task_snapshot_path(plan_path):
+    h = hashlib.sha1(os.path.realpath(plan_path).encode()).hexdigest()[:12]
+    return os.path.join(STATE, "tasks", f"{h}.json")
+
+
+def save_task_snapshot(plan_path, transcript):
+    info = open_background_tasks(transcript)
+    dst = task_snapshot_path(plan_path)
+    if not info["running"] and not info["schedules"]:
+        if os.path.exists(dst):
+            try:
+                os.remove(dst)
+            except OSError:
+                pass
+        return None
+    write(dst, json.dumps({"saved_at": time.time(), **info}, indent=2))
+    return dst
+
+
+def consume_task_snapshot(plan_path):
+    dst = task_snapshot_path(plan_path)
+    if not os.path.isfile(dst):
+        return ""
+    doc = read_json(dst)
+    try:
+        os.remove(dst)
+    except OSError:
+        pass
+    if time.time() - float(doc.get("saved_at") or 0) > 3600:
+        return ""
+    lines = []
+    for item in doc.get("schedules") or []:
+        lines.append(f"- [standing cron] {item.get('desc', '')[:160]}")
+    for item in doc.get("running") or []:
+        log_part = f" | log: {item['log']}" if item.get("log") else ""
+        lines.append(f"- [task {item.get('id', '')}] {item.get('desc', '')[:140]}{log_part}")
+    return "\n".join(lines[:10])
+
+
 def session(cfg, cli, pid, payload, starting=False):
     """This process's record, brought up to date. A new session id in the same process is what a clear looks like."""
     sid, path = payload["sid"], record_path(pid)
@@ -748,9 +915,11 @@ def session(cfg, cli, pid, payload, starting=False):
     carried = record.get("plan") if payload["source"] not in ("resume", "fork") else None
     plan = read(known) if os.path.isfile(known) else carried or new_plan(cfg, sid, payload["cwd"])
     before = record.get("transcript") if carried else None
+    old_sid = record.get("sid") if carried else None
     record = {"sid": sid, "plan": plan, "transcript": payload["transcript"]}
     write(path, json.dumps(record))
     write(known, plan)
+    record_lineage(sid, parent_sid=old_sid, cli=cli, plan=plan, transcript=payload["transcript"])
     return record, before
 
 
@@ -772,6 +941,9 @@ def on_start(cfg, cli, pid, payload):
     anchors = extract_anchors(before, int(cfg.get("show_anchors_chars") or 0)) if before else ""
     if anchors:
         out.append(fill(texts["anchors"], anchors=anchors))
+    tasks = consume_task_snapshot(plan)
+    if tasks:
+        out.append(fill(texts.get("tasks", DEFAULTS["texts"]["tasks"]), tasks=tasks))
     return "\n\n".join(out)
 
 
@@ -932,6 +1104,7 @@ class Runner:
         self.echo = b""         # output since the first word was typed
         self.check = None       # (when, first word, rest of the line): see type_line
         self.retry_at = self.blocked_since = None
+        self.tasks_wait_since = self.tasks_next_check = None
         self.last_key = self.last_output = 0.0
         self.sid = self.old_sid = self.prompt = None
 
@@ -1016,6 +1189,23 @@ class Runner:
         waited = now - self.since
         if self.state == "settle" and now - self.last_key > self.TYPING:
             if now - max(self.last_output, self.since) > self.SETTLE or waited > self.SETTLE_MAX:
+                meta = read_json(os.path.join(self.folder, "meta.json"))
+                if not meta.get("force") and meta.get("transcript"):
+                    if self.tasks_next_check is not None and now < self.tasks_next_check:
+                        return
+                    running = open_background_tasks(meta["transcript"])["running"]
+                    if running:
+                        if not self.tasks_wait_since:
+                            self.tasks_wait_since = now
+                            self.log(f"SELF_CLEAR_WAITING_TASKS: waiting for {len(running)} running command(s) before clear")
+                        if now - self.tasks_wait_since > self.BLOCKED_MAX:
+                            self.finish("SELF_CLEAR_FAILED: background tasks stayed active for 15 min (pass --force to clear anyway)")
+                            return
+                        self.tasks_next_check = now + self.BLOCKED_RETRY
+                        return
+                    self.tasks_wait_since = self.tasks_next_check = None
+                if meta.get("plan") and meta.get("transcript"):
+                    save_task_snapshot(meta["plan"], meta["transcript"])
                 request = os.path.join(self.folder, "request")
                 self.prompt, self.old_sid, self.tries = read(request), self.sid, 1
                 os.remove(request)
@@ -1079,6 +1269,7 @@ class Runner:
         back = re.sub(r"[\r\n]+", " ", self.draft).encode() + self.held  # what the person had typed, still unsent
         self.keys, self.held = ([(time.time() + 1, back)] if back and not self.retry_at else []), b""
         self.check = self.retry_at = self.blocked_since = None
+        self.tasks_wait_since = self.tasks_next_check = None
         self.go("idle")
 
 
@@ -1184,8 +1375,8 @@ def clear(note, force=False):
                       f"clear itself. The plan is complete: ask the user to type {cfg['clear_command']}; the plan comes back by itself.")
     prompt = fill(cfg["texts"]["resume"], plan=plan, note=f" My note from before the clear: {note}" if note else "")
     write(os.path.join(folder, "request"), " ".join(prompt.split()))  # one line: a line break would send half of it
-    write(os.path.join(folder, "meta.json"), json.dumps({"plan": plan, "transcript": record.get("transcript") or ""}))
-    print("SELF_CLEAR_ARMED: end your turn now. The session clears when the turn ends, then resumes from " + plan)
+    write(os.path.join(folder, "meta.json"), json.dumps({"plan": plan, "transcript": record.get("transcript") or "", "force": bool(force)}))
+    print("SELF_CLEAR_ARMED: end your turn now. Waits for idle + active commands to finish, preserves standing crons/logs, then clears and resumes from " + plan)
 
 
 # API-equivalent list pricing ($ per 1M tokens) for estimating savings from real transcripts.
@@ -1474,6 +1665,136 @@ def show_savings(argv):
     return 0
 
 
+def resolve_session_ref(ref):
+    """Resolve an exact or prefix session id across lineage state and all 3 CLIs' native transcripts.
+    Returns (sid, cli, plan, transcript) or (None, None, None, None)."""
+    ref = (ref or "").strip()
+    if not ref:
+        return None, None, None, None
+    ldata = read_json(lineage_path())
+    meta = ldata.get("meta") or {}
+    # 1. Exact or prefix match in recorded lineage metadata
+    matches = [(m.get("ts") or 0, sid, m) for sid, m in meta.items() if sid.lower().startswith(ref.lower())]
+    if matches:
+        matches.sort(reverse=True)
+        _, sid, m = matches[0]
+        return sid, m.get("cli") or "unknown", m.get("plan") or "", m.get("transcript") or ""
+    # 2. Match in state/session/<sid>
+    sess_dir = os.path.join(STATE, "session")
+    if os.path.isdir(sess_dir):
+        for fname in sorted(os.listdir(sess_dir)):
+            if fname.lower().startswith(ref.lower()):
+                return fname, "unknown", read(os.path.join(sess_dir, fname)).strip(), ""
+    # 3. Search native transcript files across claude, codex, agy
+    found = []
+    for cli in CLIS:
+        for pat in _transcript_globs(cli):
+            for p in glob.glob(pat):
+                sid = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(p)))) if cli == "agy" else os.path.splitext(os.path.basename(p))[0]
+                if cli == "codex":
+                    m = re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", sid, re.I)
+                    if m:
+                        sid = m.group(1)
+                if sid.lower().startswith(ref.lower()):
+                    try:
+                        found.append((os.path.getmtime(p), sid, cli, p))
+                    except OSError:
+                        pass
+    if found:
+        found.sort(reverse=True)
+        _, sid, cli, tp = found[0]
+        known = os.path.join(STATE, "session", re.sub(r"[^\w-]", "", sid))
+        plan = read(known).strip() if os.path.isfile(known) else ""
+        return sid, cli, plan, tp
+    return None, None, None, None
+
+
+def do_takeover(argv):
+    """Cross-CLI session takeover: adopt an older session's PLAN.md, link lineage, and print its handoff bundle."""
+    if len(argv) != 1 or argv[0].startswith("-"):
+        raise Refused("SELF_CLEAR_USAGE: use `self-clear takeover <old-session-id>`")
+    old_sid, old_cli, old_plan, old_tx = resolve_session_ref(argv[0])
+    if not old_sid:
+        raise Refused(f"SELF_CLEAR_SESSION_NOT_FOUND: could not resolve session {argv[0]!r} across claude, codex, or agy")
+    cfg = config()
+    cur_record = None
+    try:
+        cur_record = current()
+    except Refused:
+        pass
+    plan = old_plan if (old_plan and os.path.isfile(old_plan)) else (cur_record["plan"] if cur_record else new_plan(cfg, old_sid, os.getcwd()))
+    if not os.path.exists(plan):
+        write(plan, template(cfg))
+    if cur_record:
+        cur_sid, cur_pid, cur_cli = cur_record["sid"], cur_record["pid"], cur_record["cli"]
+        cur_record["plan"] = plan
+        write(record_path(cur_pid), json.dumps({"sid": cur_sid, "plan": plan, "transcript": cur_record.get("transcript") or ""}))
+        write(os.path.join(STATE, "session", re.sub(r"[^\w-]", "", cur_sid)), plan)
+        record_lineage(old_sid, cli=old_cli, plan=plan, transcript=old_tx)
+        record_lineage(cur_sid, parent_sid=old_sid, cli=cur_cli, plan=plan, transcript=cur_record.get("transcript") or "")
+        print(f"TAKEOVER_LINKED: {old_cli}:{old_sid[:8]} -> {cur_cli}:{cur_sid[:8]} | plan: {plan}")
+    else:
+        print(f"TAKEOVER_SNAPSHOT: {old_cli}:{old_sid[:8]} | plan: {plan}")
+    content = "\n\n".join(f"## {name}\n{body}" for name, body in plan_parts(cfg, plan).items() if body)
+    if content:
+        print("\n=== PLAN.md ===")
+        print(content[:cfg["show_plan_chars"]])
+    if old_tx and os.path.isfile(old_tx):
+        log, _ = last_words(cfg, old_tx)
+        if log:
+            print("\n=== LAST TURNS BEFORE TAKEOVER ===")
+            print(log)
+        anchors = extract_anchors(old_tx, int(cfg.get("show_anchors_chars") or 0))
+        if anchors:
+            print("\n=== ENTITY ANCHORS ===")
+            print(anchors)
+    return 0
+
+
+def do_trace(argv):
+    """Walk the multi-clear / cross-CLI lineage chain and print each hop's CLI, tokens, and plan."""
+    ref, depth, i = "", 20, 0
+    while i < len(argv):
+        if argv[i] == "--depth" and i + 1 < len(argv):
+            try:
+                depth = int(argv[i + 1])
+            except ValueError:
+                raise Refused("SELF_CLEAR_USAGE: --depth expects an integer")
+            i += 2
+        elif not argv[i].startswith("-") and not ref:
+            ref = argv[i]
+            i += 1
+        else:
+            raise Refused("SELF_CLEAR_USAGE: use `self-clear trace [session-id] [--depth N]`")
+    if ref:
+        sid, _, _, _ = resolve_session_ref(ref)
+        if not sid:
+            raise Refused(f"SELF_CLEAR_SESSION_NOT_FOUND: could not resolve session {ref!r}")
+    else:
+        sid = current()["sid"]
+    ldata = read_json(lineage_path())
+    parents = ldata.get("parents") or {}
+    meta = ldata.get("meta") or {}
+    chain, seen, cur = [], set(), sid
+    while cur and cur not in seen and len(chain) < depth:
+        seen.add(cur)
+        chain.append(cur)
+        cur = parents.get(cur)
+    chain.reverse()
+    print(f"Lineage chain ({len(chain)} session(s), oldest -> newest):")
+    for idx, s in enumerate(chain):
+        m = meta.get(s) or {}
+        cli = m.get("cli") or "unknown"
+        tx = m.get("transcript") or ""
+        tok_s = ""
+        if tx and os.path.isfile(tx):
+            toks, _ = context(tx)
+            tok_s = f" | end_ctx={toks // 1000}k"
+        marker = "  <-- target" if s == sid else ""
+        print(f"  #{idx} [{cli}] {s[:8]}{tok_s} | plan={m.get('plan') or '(none)'}{marker}")
+    return 0
+
+
 def show_health(argv):
     last_n = 20
     if len(argv) == 2 and argv[0] == "--last":
@@ -1613,6 +1934,10 @@ def main(argv):
         return show_estimate(rest)
     elif name == "recall":
         return show_recall(rest)
+    elif name == "takeover":
+        return do_takeover(rest)
+    elif name == "trace":
+        return do_trace(rest)
     elif name == "context" and not rest:
         record = current()
         tokens, window = context(record["transcript"])

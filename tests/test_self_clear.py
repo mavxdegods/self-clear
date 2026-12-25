@@ -408,3 +408,72 @@ class TestRunner:
         self.wait(60)
         assert self.sent.count(b"/clear") == 3 and runner.state == "idle"
         assert "SELF_CLEAR_FAILED" in Path(sc.ROOT, "log").read_text() and b"resume" not in self.sent
+
+    def test_it_waits_for_running_background_tasks_before_clearing(self, runner, sc, tmp_path):
+        tx = tmp_path / "agy-tx.jsonl"
+        log1 = tmp_path / "task-10.log"
+        log1.write_text("pytest running...\n")
+        tx.write_text(json.dumps({
+            "step_index": 10,
+            "content": f"Tool is running as a background task with task id: {A}/task-10\nTask logs are available at: file://{log1}",
+        }) + "\n")
+        plan = tmp_path / "PLAN.md"
+        plan.write_text("## Goal\nShip it\n")
+        (self.run / "meta.json").write_text(json.dumps({"plan": str(plan), "transcript": str(tx), "force": False}))
+        self.ask()
+        self.event("stop")
+        self.wait(8)
+        assert b"/clear" not in self.sent
+        assert "SELF_CLEAR_WAITING_TASKS" in Path(sc.ROOT, "log").read_text()
+        # Once the task finishes, the next check proceeds cleanly to /clear
+        with tx.open("a") as f:
+            f.write(json.dumps({"step_index": 12, "content": f'Task id "{A}/task-10" finished with result: ok'}) + "\n")
+        self.wait(8)
+        assert b"/clear" in self.sent and self.sent.endswith(b"\r")
+
+
+def test_open_background_tasks_snapshot_and_on_start_resume(sc, tmp_path):
+    tx = tmp_path / "tx.jsonl"
+    log1 = tmp_path / "task-1.log"
+    log1.write_text("running\n")
+    tx.write_text("\n".join([
+        json.dumps({"content": f"Tool is running as a background task with task id: {A}/task-1\nTask logs are available at: file://{log1}"}),
+        json.dumps({"content": f"Tool is running as a background task with task id: {A}/task-2\nTask Description: Timer: 5m, Prompt: ping"}),
+        json.dumps({"content": f'{{"taskId": "{A}/task-3", "toolName": "schedule", "description": "Cron: */30 * * * *, Prompt: monitor CI"}}'}),
+    ]) + "\n")
+    info = sc.open_background_tasks(str(tx))
+    assert [r["id"] for r in info["running"]] == [f"{A}/task-1"]
+    assert [s["id"] for s in info["schedules"]] == [f"{A}/task-3"]
+    plan = tmp_path / "PLAN.md"
+    plan.write_text("## Goal\nKeep CI green\n")
+    snap = sc.save_task_snapshot(str(plan), str(tx))
+    assert snap and Path(snap).is_file()
+    restored = sc.consume_task_snapshot(str(plan))
+    assert "standing cron" in restored and "monitor CI" in restored and "task-1" in restored
+    assert not Path(snap).exists()
+
+
+def test_cross_cli_takeover_and_trace(sc, tmp_path, capsys, monkeypatch):
+    old_tx = tmp_path / "old-claude.jsonl"
+    old_tx.write_text("\n".join([
+        json.dumps({"type": "user", "timestamp": "2026-12-25T08:00:00Z", "message": {"content": "Keep API contract strict"}}),
+        json.dumps({"type": "assistant", "timestamp": "2026-12-25T08:01:00Z", "message": {"usage": {"input_tokens": 50000, "output_tokens": 200}, "content": [{"type": "text", "text": "Updated src/api/handler.py"}]}}),
+    ]) + "\n")
+    plan = tmp_path / "shared" / "PLAN.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("## Goal\nShip strict contract\n\n## Key decisions\n- Keep API contract strict\n")
+    sc.record_lineage(A, cli="claude", plan=str(plan), transcript=str(old_tx))
+
+    # Simulate an active codex session taking over from claude session A
+    cur_tx = tmp_path / "cur-codex.jsonl"
+    cur_tx.write_text(json.dumps({"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 12000, "output_tokens": 100}}}}) + "\n")
+    monkeypatch.setattr(sc, "current", lambda: {"cli": "codex", "pid": 99999, "sid": B, "plan": str(tmp_path / "other.md"), "transcript": str(cur_tx)})
+
+    assert sc.do_takeover([A[:8]]) == 0
+    out = capsys.readouterr().out
+    assert "TAKEOVER_LINKED" in out and "Ship strict contract" in out and "Keep API contract strict" in out
+    assert sc.read_json(sc.record_path(99999))["plan"] == str(plan)
+
+    assert sc.do_trace([B[:8]]) == 0
+    tr = capsys.readouterr().out
+    assert f"#0 [claude] {A[:8]}" in tr and f"#1 [codex] {B[:8]}" in tr and "<-- target" in tr
