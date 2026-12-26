@@ -579,3 +579,19 @@ def test_clear_reminder_no_chatty_turn_blackout_and_time_re_remind(sc, tmp_path)
     sc.write(seen_p, json.dumps(seen))
     again = sc.on_tool(cfg, "claude", 99901, p)
     assert again and "Time to clear" in again
+
+
+def test_stop_hook_one_shot_end_of_turn_nudge(sc, tmp_path):
+    """Stop hook blocks ONCE at/above clear mark when self-clear is not armed, and exits cleanly when stop_hook_active."""
+    cfg = sc.config()
+    tr = tmp_path / "stop.jsonl"
+    tr.write_text(json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 160_000, "output_tokens": 200}}}) + "\n")
+    plan = tmp_path / "PLAN.md"
+    plan.write_text(FILLED)
+    sid = "sess-stop-1"
+    sc.write(sc.record_path(99902), json.dumps({"sid": sid, "plan": str(plan), "cwd": str(tmp_path), "cli": "claude"}))
+    p = {"sid": sid, "transcript": str(tr), "cwd": str(tmp_path), "cancelled": False, "stop_hook_active": False}
+    res = sc.on_stop(cfg, "claude", 99902, p)
+    assert isinstance(res, dict) and res.get("decision") == "block" and "without self-clearing" in res.get("reason", "")
+    # Second stop with stop_hook_active=True never loops
+    assert sc.on_stop(cfg, "claude", 99902, {**p, "stop_hook_active": True}) is None

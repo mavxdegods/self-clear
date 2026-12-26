@@ -1170,8 +1170,40 @@ def on_tool(cfg, cli, pid, payload):
 
 
 def on_stop(cfg, cli, pid, payload):
-    if payload["sid"] == read_json(record_path(pid)).get("sid") and not payload["cancelled"]:
-        tell_runner(pid, "stop")
+    record = read_json(record_path(pid))
+    if payload["sid"] != record.get("sid") or payload["cancelled"]:
+        return None
+    # One-shot end-of-turn nudge on Claude/Codex: if the agent finished its reply at/above the clear
+    # mark without arming self-clear, block Stop ONCE so it saves PLAN.md and runs self-clear now.
+    # stop_hook_active or 20s cooldown exits cleanly so voluntary deferral never loops.
+    if cli in ("claude", "codex") and not payload.get("stop_hook_active"):
+        folder = runner_of(pid) if "runner_of" in globals() else None
+        armed = bool(folder and os.path.exists(os.path.join(folder, "request")))
+        if not armed and payload.get("transcript"):
+            marks = cfg["marks"][cli]
+            tokens, window = context(payload["transcript"])
+            clear_at = mark(marks["clear"], window or marks["window"])
+            if tokens >= clear_at and not active_subagents(
+                payload["transcript"], payload["sid"], int(cfg.get("subagent_active_seconds") or 0)
+            ):
+                seen_path = os.path.join(STATE, "reminded", re.sub(r"[^\w-]", "", payload["sid"]))
+                seen = read_json(seen_path)
+                now = time.time()
+                if now - float(seen.get("last_stop_block") or 0) >= 20:
+                    write(seen_path, json.dumps({**seen, "level": "clear", "calls": 0, "since": seen.get("since") or now, "last_at": now, "last_stop_block": now}))
+                    plan = record.get("plan") or ""
+                    return {
+                        "decision": "block",
+                        "reason": (
+                            f"Context is at {tokens // 1000}k tokens and you finished your reply without self-clearing. "
+                            f"Before stopping: update {plan} (keep within caps via `{command()} archive`, NEVER drop open tasks or active decisions) "
+                            f"and run `{command()}` as your last command. "
+                            "(Clears are never forced: if clearing would harm an active background job, reply briefly why you are deferring and stop — "
+                            "this nudge fires at most once per turn.)"
+                        ),
+                    }
+    tell_runner(pid, "stop")
+    return None
 
 
 def hook(event):
@@ -1186,6 +1218,7 @@ def hook(event):
         native = raw.get("hook_event_name") or ""
         if cli and terminal and sid and not subagent:  # a background run has nobody to clear for
             payload = {"sid": sid, "source": raw.get("source") or "", "cancelled": raw.get("terminationReason") == "USER_CANCELED",
+                       "stop_hook_active": bool(raw.get("stop_hook_active")),
                        "prompt": raw.get("prompt") or raw.get("user_prompt") or raw.get("lastUserInput") or "",
                        "transcript": raw.get("transcript_path") or raw.get("transcriptPath") or "",
                        "cwd": raw.get("cwd") or (raw.get("workspacePaths") or [os.getcwd()])[0]}
@@ -1193,7 +1226,9 @@ def hook(event):
     except Exception as exc:
         print(f"self-clear {event} hook: {exc!r}", file=sys.stderr)
     if cli == "agy":
-        print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]} if text else {}))
+        print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]} if isinstance(text, str) and text else {}))
+    elif isinstance(text, dict):
+        print(json.dumps(text))
     elif text:
         out = {"hookSpecificOutput": {"hookEventName": native, "additionalContext": text}}
         print(json.dumps({**({"systemMessage": payload["show"]} if payload.get("show") else {}), **out}))
