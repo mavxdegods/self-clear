@@ -73,22 +73,23 @@ DEFAULTS = {
     "clear_command": "/clear",
     "sections": {  # the parts of PLAN.md (newest first): heading, hint
         "Goal": "what this session is for, in one line (<= 300 chars)",
-        "Key decisions": "newest first: what the user decided, in their words",
+        "Key decisions": "newest first: what the user decided, in their words (save settled decisions/tables the same turn; replace superseded bullets in place)",
         "Do not do / rejected": "approaches rejected by the user or proven dead ends and why",
         "Next steps": "what is done, what is in flight and where (branch, folder, output file), and the next action",
         "Key links": "files, docs, tickets: full paths or URLs",
     },
     "section_caps": {  # per-section character caps (0 or omitted = uncapped)
         "Goal": 300,
-        "Key decisions": 4000,
+        "Key decisions": 6000,
         "Do not do / rejected": 2000,
         "Next steps": 4000,
         "Key links": 2000,
     },
     "texts": {
         "start": "Your plan file: {plan}. It belongs to this session and stays the same after a clear. Keep every part of it "
-                 "current (NEVER delete or prune open/pending/low-priority tasks from Next steps to save space — only archive "
-                 "completed items). To clear yourself, bring it up to date, then run `{command}` as the last command of a turn.",
+                 "current (save settled decisions/tables the same turn, replace superseded bullets in place, and NEVER delete or "
+                 "prune open tasks or active decisions to save space — only archive completed/superseded items). "
+                 "To clear yourself, bring it up to date, then run `{command}` as the last command of a turn.",
         "restored": "From your plan file (read the whole file before you act on it):\n{content}",
         "last": "The end of the session before the clear:\n{log}\n(all of it: {transcript})",
         "anchors": "Auto-captured anchors from before the clear (files, refs, errors):\n{anchors}",
@@ -286,6 +287,37 @@ def _archive_task_section(body, cap):
     return kept, "\n".join(archived).strip()
 
 
+_SUPERSEDED_DECISION_RE = re.compile(
+    r"(?:\[(?:superseded|dropped|obsolete|replaced|archived)\]|\b(?:superseded by|replaced by|no longer active|direction,\s*not final|leaning)\b)",
+    re.I,
+)
+
+
+def _archive_decision_section(body, cap):
+    """Archive ONLY explicitly superseded/obsolete/tentative decision lines when a decisions section exceeds `cap`.
+    NEVER silently FIFO-evict active locked decisions."""
+    if not cap or len(body) <= cap:
+        return body, ""
+    lines = body.splitlines()
+    kept_flags = [True] * len(lines)
+    archived = []
+    for idx in range(len(lines) - 1, -1, -1):
+        cur = "\n".join(l for l, k in zip(lines, kept_flags) if k)
+        if len(cur) <= cap:
+            break
+        if _SUPERSEDED_DECISION_RE.search(lines[idx]):
+            kept_flags[idx] = False
+            archived.append(lines[idx])
+    archived.reverse()
+    kept = "\n".join(l for l, k in zip(lines, kept_flags) if k).strip()
+    return kept, "\n".join(archived).strip()
+
+
+def _is_decision_section(name):
+    low = (name or "").lower()
+    return "decision" in low
+
+
 def _is_task_section(name):
     low = (name or "").lower()
     return any(k in low for k in ("next step", "active task", "in-flight", "todo"))
@@ -333,7 +365,12 @@ def archive_plan(cfg, path):
             kept_parts[name] = f"({hint}. Write \"none\" if there is none)"
             continue
         cap = int(caps.get(name) or 0)
-        kept, ov = _archive_task_section(body, cap) if _is_task_section(name) else _trim_lines(body, cap)
+        if _is_task_section(name):
+            kept, ov = _archive_task_section(body, cap)
+        elif _is_decision_section(name):
+            kept, ov = _archive_decision_section(body, cap)
+        else:
+            kept, ov = _trim_lines(body, cap)
         if ov:
             archived.append(f"### Archived {name}\n{ov}")
         kept_parts[name] = kept or "none"
@@ -345,8 +382,8 @@ def archive_plan(cfg, path):
     target = int(cfg.get("archive_target_bytes") or 0)
     if target > 0:
         for name in reversed(list(cfg["sections"])):
-            if _is_task_section(name):
-                continue  # NEVER blind-trim active/open task sections
+            if _is_task_section(name) or _is_decision_section(name):
+                continue  # NEVER blind-trim active/open task or locked decision sections
             if len(out.encode("utf-8")) <= target:
                 break
             excess = len(out.encode("utf-8")) - target + 200
@@ -1004,6 +1041,9 @@ def on_start(cfg, cli, pid, payload):
     if not os.path.exists(plan):
         write(plan, template(cfg))
     out = [fill(texts["start"], plan=plan, command=command())]
+    arch_file = os.path.join(os.path.dirname(plan), "archive.md")
+    if os.path.isfile(arch_file):
+        out.append(f"Archived decisions/entries exist in {arch_file} — run `{command()} recall \"<topic>\"` before re-asking the user anything already settled.")
     content = "\n\n".join(f"## {name}\n{body}" for name, body in plan_parts(cfg, plan).items() if body)
     if content:
         limit = cfg["show_plan_chars"]
@@ -1437,7 +1477,8 @@ def clear(note, force=False):
             over = oversized(cfg, plan)
         if over:
             raise Refused(f"SELF_CLEAR_PLAN_TOO_LARGE: not cleared. {plan} exceeds its budget ({', '.join(over)}). "
-                          f"Run `{command()} archive` to move older entries to archive.md, then run self-clear again.")
+                          "Active decisions and open tasks are never silently evicted: mark obsolete decisions `[superseded]` "
+                          f"or finished tasks `[done]` (or tighten wording), then run `{command()} archive` and retry.")
     if not force:
         subs = active_subagents(record.get("transcript"), record.get("sid"), int(cfg.get("subagent_active_seconds") or 0))
         if subs:

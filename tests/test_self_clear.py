@@ -139,7 +139,9 @@ def test_plan_size_cap_and_archive_compacts_to_archive_md(sc, tmp_path, monkeypa
     monkeypatch.setattr(sc, "cli_process", lambda: ("claude", 7, True))
     monkeypatch.setattr(sc, "tell_runner", lambda pid, event: str(tmp_path))
     plan = plan_of(sc)
-    big_dec = "\n".join(f"- decision {i}: " + ("x" * 120) for i in range(60))
+    big_dec = "\n".join(
+        f"- {'[superseded] ' if i >= 5 else ''}decision {i}: " + ("x" * 120) for i in range(60)
+    )
     extra = "\n## Old Dump\n" + ("legacy line\n" * 1500)
     oversized_body = (
         f"# PLAN\n\n## Goal\n{'g' * 350}\n\n## Key decisions\n{big_dec}\n\n"
@@ -530,3 +532,22 @@ def test_archive_never_evicts_open_tasks_and_ignores_ancestor_task_ids(sc, tmp_p
         "content": f"Tool is running as a background task with task id: {A}/task-999",
     }) + "\n")
     assert sc.open_background_tasks(str(tx))["running"] == []
+
+
+def test_archive_never_evicts_active_decisions(sc, tmp_path):
+    plan = tmp_path / "PLAN.md"
+    sup = "\n".join(f"- [superseded] old idea {i} {'z' * 240}" for i in range(32))
+    active = "- 2026-12-25 user: remove tasks tab completely"
+    plan.write_text(
+        "# PLAN\n\n"
+        "## Goal\nKeep decisions safe\n\n"
+        f"## Key decisions\n{sup}\n{active}\n\n"
+        "## Do not do / rejected\n- none\n\n"
+        "## Next steps\n- [ ] ship it\n\n"
+        "## Key links\n- none\n"
+    )
+    sc.archive_plan(sc.config(), str(plan))
+    kept = plan.read_text()
+    arch = (tmp_path / "archive.md").read_text()
+    assert "remove tasks tab completely" in kept and "remove tasks tab completely" not in arch
+    assert "old idea 31" in arch

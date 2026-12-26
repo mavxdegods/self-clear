@@ -13,7 +13,9 @@ You may clear your own session. It only works if your plan stays concise and let
 2. **Save (bounded <= 14 KB).** `self-clear plan` prints the path of your `PLAN.md`. Bring all five newest-first parts up
    to date for a reader who has seen nothing:
    - **Goal** (<= 300 chars): one-line session goal.
-   - **Key decisions** (<= 4,000 chars, newest first): what the user decided, in their words.
+   - **Key decisions** (<= 6,000 chars, newest first): what the user decided, in their words. Save settled decisions and
+     tables the same turn, and replace superseded bullets in place (mark obsolete ones `[superseded]` instead of leaving
+     contradictory old brainstorm bullets). `self-clear archive` never silently evicts active decisions.
    - **Do not do / rejected** (<= 2,000 chars): approaches rejected by the user or proven dead ends and why.
    - **Next steps** (<= 4,000 chars): what is done, what is in flight (branch, folder, PID, output file), and the next action.
    - **Key links** (<= 2,000 chars): full paths and URLs.
