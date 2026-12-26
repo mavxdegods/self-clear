@@ -1,7 +1,7 @@
 <h1 align="center">self-clear</h1>
 
 <p align="center">
-  <strong>Context rot is real.</strong> The longer your coding agent runs, the dumber and more expensive it gets.<br>
+  <a href="#context-rot-is-real"><strong>Context rot is real.</strong></a> The longer your coding agent runs, the dumber and more expensive it gets.<br>
   <em>Let it clear its own context early, keep what matters, and keep going.</em>
 </p>
 
@@ -41,22 +41,23 @@ One zero-dependency Python file covering the full coding-agent context lifecycle
 
 ---
 
-## The problem: context rot and quadratic burn
+## Context rot is real
 
-Long coding-agent sessions get **dumber and more expensive** long before you hit the advertised context limit.
+Advertised 200k–1M token windows do not deliver flat accuracy across the window. Five independent studies show reasoning degrades sharply long before you hit the ceiling:
 
 <p align="center">
   <img src="assets/llm-context-rot-accuracy-benchmark.png" width="760" alt="LLM context rot accuracy benchmark (NoLiMa): top model drops from 99.3% to 69.7% and 11 of 13 frontier 128k+ models drop below 50% accuracy by 32k tokens.">
 </p>
 
-1. **Reasoning degrades as context grows ("context rot").** Advertised 200k–1M token windows do not deliver flat accuracy across the window. Five independent studies show steep drops well before the ceiling:
-   - [**Lost in the Middle: How Language Models Use Long Contexts**](https://arxiv.org/abs/2307.03172) *(Liu et al., Stanford / UC Berkeley, TACL 2024)* — accuracy follows a U-shaped curve, dropping sharply whenever critical facts sit in the middle of a long context.
-   - [**RULER: What's the Real Context Size of Your Long-Context Language Models?**](https://arxiv.org/abs/2404.06654) *(Hsieh et al., NVIDIA, 2024)* — half of tested models advertising 32k+ windows failed to hold satisfactory performance at 32k on multi-hop tracing and aggregation, despite passing needle-in-a-haystack tests.
-   - [**NoLiMa: Long-Context Evaluation Beyond Literal Matching**](https://arxiv.org/abs/2502.05167) *(Modarressi et al., LMU Munich / Adobe Research, 2025)* — once literal keyword overlap is removed, **11 of 13 models** claiming 128k+ windows dropped below **50% of their short-context accuracy** by just 32k tokens (the top model fell from 99.3% to 69.7%).
-   - [**Context Rot: How Increasing Input Tokens Impacts LLM Performance**](https://research.trychroma.com/context-rot) *(Hong, Troynikov &amp; Huber, Chroma Research, 2025)* — all **18 evaluated frontier models** degraded monotonically as input length increased, even on simple tasks far below the limit.
-   - [**Context Length Alone Hurts LLM Performance Despite Perfect Retrieval**](https://arxiv.org/abs/2510.05381) *(Du, Peng et al., 2025)* — even when retrieval is made 100% perfect and irrelevant text is stripped or masked out, downstream task accuracy still drops **13.9% to 85%** purely from longer input length.
+- [**Lost in the Middle: How Language Models Use Long Contexts**](https://arxiv.org/abs/2307.03172) *(Liu et al., Stanford / UC Berkeley, TACL 2024)* — accuracy follows a U-shaped curve, dropping sharply whenever critical facts sit in the middle of a long context.
+- [**RULER: What's the Real Context Size of Your Long-Context Language Models?**](https://arxiv.org/abs/2404.06654) *(Hsieh et al., NVIDIA, 2024)* — half of tested models advertising 32k+ windows failed to hold satisfactory performance at 32k on multi-hop tracing and aggregation, despite passing needle-in-a-haystack tests.
+- [**NoLiMa: Long-Context Evaluation Beyond Literal Matching**](https://arxiv.org/abs/2502.05167) *(Modarressi et al., LMU Munich / Adobe Research, 2025)* — once literal keyword overlap is removed, **11 of 13 models** claiming 128k+ windows dropped below **50% of their short-context accuracy** by just 32k tokens (the top model fell from 99.3% to 69.7%).
+- [**Context Rot: How Increasing Input Tokens Impacts LLM Performance**](https://research.trychroma.com/context-rot) *(Hong, Troynikov &amp; Huber, Chroma Research, 2025)* — all **18 evaluated frontier models** degraded monotonically as input length increased, even on simple tasks far below the limit.
+- [**Context Length Alone Hurts LLM Performance Despite Perfect Retrieval**](https://arxiv.org/abs/2510.05381) *(Du, Peng et al., 2025)* — even when retrieval is made 100% perfect and irrelevant text is stripped or masked out, downstream task accuracy still drops **13.9% to 85%** purely from longer input length.
 
-2. **Cost and quota burn scale quadratically (O(N²)).** Every tool call re-sends the entire prior conversation as cached input. Waiting for auto-compaction at 80–95% re-reads hundreds of thousands of stale tokens on every single step—and when auto-compaction finally triggers, **it** decides what gets forgotten.
+### And cost scales quadratically (O(N²))
+
+Every tool call re-sends the entire prior conversation as cached input. Waiting for auto-compaction at 80–95% re-reads hundreds of thousands of stale tokens on every single step—and when auto-compaction finally triggers, **it** decides what gets forgotten.
 
 <p align="center">
   <img src="assets/llm-quadratic-context-cost-scaling.png" width="760" alt="Quadratic LLM token cost scaling across 82,753 real Claude Code turns: $12,365 with no self-clear vs $8,367 at 60% vs $6,704 at 40% (-46% cost, -59.6% cache-read tokens).">
