@@ -17,9 +17,11 @@ You may clear your own session. It only works if your plan stays concise and let
    - **Do not do / rejected** (<= 2,000 chars): approaches rejected by the user or proven dead ends and why.
    - **Next steps** (<= 4,000 chars): what is done, what is in flight (branch, folder, PID, output file), and the next action.
    - **Key links** (<= 2,000 chars): full paths and URLs.
-   Write `"none"` under a part that has nothing. If `PLAN.md` exceeds its size cap (16 KB total or any section cap),
-   `self-clear` automatically archives older/superseded entries into `archive.md` right beside `PLAN.md` before clearing
-   (or run `self-clear archive` manually anytime) so 100% of `PLAN.md` restores with zero silent truncation.
+   Write `"none"` under a part that has nothing. **NEVER delete, drop, or prune open/pending/low-priority tasks** from
+   `Next steps` to stay under the size cap — only archive completed/shipped items (compress open tasks to 1 line if
+   needed, never drop them). If `PLAN.md` exceeds its size cap (16 KB total or any section cap), `self-clear`
+   automatically archives older/completed entries into `archive.md` right beside `PLAN.md` before clearing (or run
+   `self-clear archive` manually anytime) while preserving 100% of open tasks.
 3. **Clear (never forced — safe with background jobs).** You always have the option to skip or defer clearing if doing so
    would harm active background jobs, long-running monitors, or critical in-flight work (keep background jobs inside the
    CLI harness rather than detached `nohup`/`setsid`). When you are ready, run `self-clear` as the last command of your

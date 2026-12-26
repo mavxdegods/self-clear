@@ -87,18 +87,21 @@ DEFAULTS = {
     },
     "texts": {
         "start": "Your plan file: {plan}. It belongs to this session and stays the same after a clear. Keep every part of it "
-                 "current. To clear yourself, bring it up to date, then run `{command}` as the last command of a turn.",
+                 "current (NEVER delete or prune open/pending/low-priority tasks from Next steps to save space — only archive "
+                 "completed items). To clear yourself, bring it up to date, then run `{command}` as the last command of a turn.",
         "restored": "From your plan file (read the whole file before you act on it):\n{content}",
         "last": "The end of the session before the clear:\n{log}\n(all of it: {transcript})",
         "anchors": "Auto-captured anchors from before the clear (files, refs, errors):\n{anchors}",
         "tasks": "Open background tasks / standing crons from before the clear (re-attach or re-arm without re-running):\n{tasks}",
         "recalled": "Recalled from archived/past plans (auto-recall):\n{hits}",
         "shown": "Before the clear:\n{log}",  # drawn on your screen; the CLIs hide what a hook tells the model
-        "save": "PLAN REMINDER: {tokens} tokens in context. Before you go on, bring {plan} up to date{blank}. After a clear "
-                "that file is all you have.",
+        "save": "PLAN REMINDER: {tokens} tokens in context. Before you go on, bring {plan} up to date{blank} (NEVER delete or "
+                "prune open/pending/low-priority tasks to save space — only archive completed items). After a clear that file "
+                "is all you have.",
         "clear": "CONTEXT REMINDER: {tokens} tokens in context. Nothing is forced: finish what you are doing and answer the "
                  "user first (and you may defer/skip clearing if it would harm active background jobs). At the next good "
-                 "stopping point bring {plan} up to date{blank}, then run `{command}` as the last command of that turn "
+                 "stopping point bring {plan} up to date{blank} (NEVER delete or prune open/pending tasks — only archive "
+                 "completed items), then run `{command}` as the last command of that turn "
                  "(it waits for running commands to finish and carries standing crons/logs into the resumed session).",
         "resume": "resume from {plan} (sent by self-clear after a clear): read that file, check whatever it says is in flight, "
                   "take the next action, and tell the user in one line that you cleared.{note}",
@@ -237,6 +240,57 @@ def oversized(cfg, path):
     return issues
 
 
+_OPEN_TASK_RE = re.compile(
+    r"\b(?:ready|wait|waiting|queued|in[ _-]?progress|in[ _-]?flight|pending|todo|open|blocked|running|wip|active|next)\b",
+    re.I,
+)
+_DONE_TASK_RE = re.compile(
+    r"(?:\[\s*[xX]\s*\]|\[done\]|\b(?:done|complete|completed|shipped|merged|verified|closed|cancelled|canceled|obsolete|superseded)\b)",
+    re.I,
+)
+
+
+def _is_done_task_line(line):
+    """True ONLY when a task line/row is explicitly completed and has no open-work markers."""
+    s = line.strip()
+    if not s or re.match(r"^\|\s*---", s) or re.match(r"^\|\s*(?:Item|Task)\s*\|", s, re.I):
+        return False
+    if s.startswith("|"):
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        state = " | ".join(cells[1:]) if len(cells) >= 2 else s
+        return not _OPEN_TASK_RE.search(state) and bool(_DONE_TASK_RE.search(state))
+    if re.match(r"^[-*]\s*\[[xX]\]", s):
+        return True
+    if _OPEN_TASK_RE.search(s):
+        return False
+    return bool(re.match(r"^[-*]\s*(?:\[done\]|done\b|completed\b|shipped\b)", s, re.I))
+
+
+def _archive_task_section(body, cap):
+    """Archive ONLY explicitly completed lines when a task section exceeds `cap`.
+    NEVER evict open, pending, waiting, or low-priority tasks."""
+    if not cap or len(body) <= cap:
+        return body, ""
+    lines = body.splitlines()
+    kept_flags = [True] * len(lines)
+    archived = []
+    for idx in range(len(lines) - 1, -1, -1):
+        cur = "\n".join(l for l, k in zip(lines, kept_flags) if k)
+        if len(cur) <= cap:
+            break
+        if _is_done_task_line(lines[idx]):
+            kept_flags[idx] = False
+            archived.append(lines[idx])
+    archived.reverse()
+    kept = "\n".join(l for l, k in zip(lines, kept_flags) if k).strip()
+    return kept, "\n".join(archived).strip()
+
+
+def _is_task_section(name):
+    low = (name or "").lower()
+    return any(k in low for k in ("next step", "active task", "in-flight", "todo"))
+
+
 def _trim_lines(body, cap):
     """Keep newest lines from the top up to `cap` chars; return (kept, overflow)."""
     if not cap or len(body) <= cap:
@@ -279,7 +333,7 @@ def archive_plan(cfg, path):
             kept_parts[name] = f"({hint}. Write \"none\" if there is none)"
             continue
         cap = int(caps.get(name) or 0)
-        kept, ov = _trim_lines(body, cap)
+        kept, ov = _archive_task_section(body, cap) if _is_task_section(name) else _trim_lines(body, cap)
         if ov:
             archived.append(f"### Archived {name}\n{ov}")
         kept_parts[name] = kept or "none"
@@ -291,6 +345,8 @@ def archive_plan(cfg, path):
     target = int(cfg.get("archive_target_bytes") or 0)
     if target > 0:
         for name in reversed(list(cfg["sections"])):
+            if _is_task_section(name):
+                continue  # NEVER blind-trim active/open task sections
             if len(out.encode("utf-8")) <= target:
                 break
             excess = len(out.encode("utf-8")) - target + 200
@@ -786,6 +842,9 @@ def open_background_tasks(transcript):
     now = time.time()
 
     # 1. agy background tasks (task-<N>) and recurring Cron schedules
+    # Scope to the current conversation UUID so ancestor task IDs quoted in last_words never block clearing.
+    m_sid = re.search(r"/brain/([^/]+)/", transcript, re.I)
+    cur_sid8 = m_sid.group(1)[:8].lower() if m_sid else ""
     agy_started, agy_finished = {}, set()
     # 2. Claude Code run_in_background / Monitor / CronCreate
     cl_started, cl_ids, cl_ended = {}, {}, set()
@@ -795,6 +854,8 @@ def open_background_tasks(transcript):
         if isinstance(content, str) and "task-" in content:
             for m in re.finditer(r"task id:\s*([\w-]+/task-\d+)", content):
                 tid = m.group(1)
+                if cur_sid8 and not tid.lower().startswith(cur_sid8):
+                    continue
                 log_m = re.search(r"file://(\S+/tasks/task-\d+\.log|\S+/task-\d+\.log)", content)
                 is_cron = bool(re.search(r"\bCron:\s", content))
                 is_timer = bool(re.search(r"\bTimer:\s", content))
@@ -806,6 +867,8 @@ def open_background_tasks(transcript):
                 }
             for m in re.finditer(r'"taskId":\s*"([\w-]+/task-\d+)"', content):
                 tid = m.group(1)
+                if cur_sid8 and not tid.lower().startswith(cur_sid8):
+                    continue
                 if tid not in agy_started:
                     is_sched = ('"toolName": "schedule"' in content or '"toolName":  "schedule"' in content) and "Cron:" in content
                     desc_m = re.search(r'"description":\s*"([^"]{1,220})"', content)

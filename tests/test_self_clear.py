@@ -499,3 +499,34 @@ def test_health_tracks_and_alerts_on_post_clear_t1_over_50k(sc, tmp_path, capsys
     rc = sc.show_health([])
     out = capsys.readouterr().out
     assert rc == 1 and "post_clear_t1=62100>50000" in out and "post-clear T1 avg=62,100" in out
+
+
+def test_archive_never_evicts_open_tasks_and_ignores_ancestor_task_ids(sc, tmp_path):
+    plan = tmp_path / "PLAN.md"
+    done_lines = "\n".join(f"- [x] finished item {i} {'z' * 160}" for i in range(30))
+    open_lines = "- [ ] low-priority polish task\n- [ ] wait on CI build\n- [ ] fix edge case"
+    big_links = "\n".join(f"- https://example.com/{'y' * 160}/{i}" for i in range(35))
+    plan.write_text(
+        "# PLAN\n\n"
+        "## Goal\nKeep open tasks safe\n\n"
+        "## Key decisions\n- Never prune active tasks\n\n"
+        "## Do not do / rejected\n- none\n\n"
+        f"## Next steps\n{done_lines}\n{open_lines}\n\n"
+        f"## Key links\n{big_links}\n"
+    )
+    sc.archive_plan(sc.config(), str(plan))
+    kept = plan.read_text()
+    arch = (tmp_path / "archive.md").read_text()
+    for must_keep in ("low-priority polish task", "wait on CI build", "fix edge case"):
+        assert must_keep in kept and must_keep not in arch
+    assert "finished item 29" in arch
+
+    # Ancestor task ID quoted in an agy session transcript must not count as running for the child session
+    brain_dir = tmp_path / "brain" / B / ".system_generated" / "logs"
+    brain_dir.mkdir(parents=True)
+    tx = brain_dir / "transcript.jsonl"
+    tx.write_text(json.dumps({
+        "step_index": 0, "type": "SYSTEM_MESSAGE",
+        "content": f"Tool is running as a background task with task id: {A}/task-999",
+    }) + "\n")
+    assert sc.open_background_tasks(str(tx))["running"] == []
