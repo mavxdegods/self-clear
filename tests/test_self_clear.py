@@ -595,3 +595,45 @@ def test_stop_hook_one_shot_end_of_turn_nudge(sc, tmp_path):
     assert isinstance(res, dict) and res.get("decision") == "block" and "without self-clearing" in res.get("reason", "")
     # Second stop with stop_hook_active=True never loops
     assert sc.on_stop(cfg, "claude", 99902, {**p, "stop_hook_active": True}) is None
+
+
+def test_runner_waits_for_pty_echo_to_settle_before_enter_and_retries_enter(sc, tmp_path):
+    """Long prompts must not send Enter while the TUI is still streaming echo; if unaccepted, tap Enter once more."""
+    r_fd, w_fd = os.pipe()
+    try:
+        os.makedirs(sc.ROOT, exist_ok=True)
+        folder = tmp_path / "run"
+        folder.mkdir()
+        runner = sc.Runner("codex", w_fd, str(folder), "/clear")
+        runner.go("resuming")
+        runner.type_line("resume from /tmp/PLAN.md " + ("x" * 600))
+        # Simulate first word already flushed & echoed back before check_echo runs at now+1.3
+        runner.keys.clear()
+        runner.saw(b"resume")
+        now = sc.time.time()
+        runner.check_echo(now)
+        # Flush `rest` written to pipe
+        runner.step()
+        chunk = os.read(r_fd, 4096)
+        assert b"xxxxxx" in chunk and b"\r" not in chunk
+
+        # While TUI is still echoing frames (last_output fresh), Enter must wait even past ENTER_QUIET
+        runner.last_output = sc.time.time()
+        runner.pending_enter = (sc.time.time() - 0.1, sc.time.time() + 5.0, 1)
+        runner.step()
+        # Non-blocking check: nothing written yet
+        assert not sc.select.select([r_fd], [], [], 0.01)[0]
+
+        # Once PTY output has been quiet >= ENTER_QUIET, Enter is sent and 1 fallback retry is armed
+        runner.last_output = sc.time.time() - (runner.ENTER_QUIET + 0.2)
+        runner.step()
+        assert os.read(r_fd, 16) == b"\r"
+        assert runner.pending_enter is not None and runner.pending_enter[2] == 0
+
+        # When prompt event arrives, fallback retry is cancelled immediately (no stray Enter)
+        runner.old_sid, runner.sid = "old", "new"
+        runner.on_event("prompt ")
+        assert runner.pending_enter is None
+    finally:
+        os.close(r_fd)
+        os.close(w_fd)
