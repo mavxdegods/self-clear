@@ -1,7 +1,8 @@
 <h1 align="center">self-clear</h1>
 
 <p align="center">
-  <em>Clear early. Stay sharp. Spend half.</em>
+  <strong>Context rot is real.</strong> The longer your coding agent runs, the dumber and more expensive it gets.<br>
+  <em>Let it clear its own context early, keep what matters, and keep going.</em>
 </p>
 
 <p align="center">
