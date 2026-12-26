@@ -108,7 +108,7 @@ def test_reminders_save_first_then_clear_and_not_too_often(sc, tmp_path):
     assert at(10_000) == ""
     first = at(125_000)
     assert first.startswith("PLAN REMINDER") and "still blank: Goal" in first
-    assert [bool(at(126_000)) for _ in range(10)] == [False] * 9 + [True]
+    assert [bool(at(126_000)) for _ in range(5)] == [False] * 4 + [True]
     plan_of(sc).write_text(FILLED), os.utime(plan_of(sc), (4e9, 4e9))
     assert not any(at(130_000) for _ in range(15))
     assert at(160_000).startswith("CONTEXT REMINDER") and at(161_000) == ""
@@ -184,7 +184,8 @@ def test_subagent_guard_and_recent_user_turn_suppression(sc, tmp_path, monkeypat
     assert (tmp_path / "request").is_file()
     sub.unlink()
 
-    # Recent human message with <2 assistant turns suppresses clear reminder; >=2 assistant turns triggers it
+    # Opt-in min_turns_after_user=2 suppresses clear reminder within <2 assistant turns; >=2 turns triggers it
+    sc.write(sc.CONFIG, json.dumps({"min_turns_after_user": 2}))
     log.write_text("\n".join([claude_line(10, "user", "keep working"), claude_line(15, "assistant", "ok", input_tokens=160_000)]))
     assert sc.on_tool(sc.config(), "claude", 7, payload(A, log)) is None
     log.write_text("\n".join([
@@ -551,3 +552,30 @@ def test_archive_never_evicts_active_decisions(sc, tmp_path):
     arch = (tmp_path / "archive.md").read_text()
     assert "remove tasks tab completely" in kept and "remove tasks tab completely" not in arch
     assert "old idea 31" in arch
+
+
+def test_clear_reminder_no_chatty_turn_blackout_and_time_re_remind(sc, tmp_path):
+    """Advisory clear reminders must not black out on new human turns and must re-remind after remind_interval_seconds."""
+    cfg = sc.config()
+    assert cfg["min_turns_after_user"] == 0 and cfg["remind_every"] == 5 and cfg["remind_interval_seconds"] == 120
+    tr = tmp_path / "sess.jsonl"
+    tr.write_text(
+        json.dumps({"type": "user", "message": {"role": "user", "content": "next step"}}) + "\n"
+        + json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": 160_000, "output_tokens": 200}}}) + "\n"
+    )
+    plan = tmp_path / "PLAN.md"
+    plan.write_text(FILLED)
+    sid = "sess-chatty-1"
+    sc.write(sc.record_path(99901), json.dumps({"sid": sid, "plan": str(plan), "cwd": str(tmp_path), "cli": "claude"}))
+    p = {"sid": sid, "transcript": str(tr), "cwd": str(tmp_path)}
+    first = sc.on_tool(cfg, "claude", 99901, p)
+    assert first and "Time to clear" in first and "THIS turn" in first
+    # Debounced on immediate next call
+    assert sc.on_tool(cfg, "claude", 99901, p) is None
+    # After 120s elapsed, next tool call re-reminds even with calls < remind_every
+    seen_p = os.path.join(sc.STATE, "reminded", sid)
+    seen = sc.read_json(seen_p)
+    seen["last_at"] = sc.time.time() - 130
+    sc.write(seen_p, json.dumps(seen))
+    again = sc.on_tool(cfg, "claude", 99901, p)
+    assert again and "Time to clear" in again

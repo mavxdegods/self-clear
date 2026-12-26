@@ -55,8 +55,9 @@ DEFAULTS = {
         "codex": {"save": "70%", "clear": "82%", "window": 258_000},
         "agy": {"save": "75%", "clear": "85%", "window": 512_000},
     },
-    "remind_every": 10,           # model or tool calls between two reminders of the same kind
-    "min_turns_after_user": 2,    # suppress the clear reminder within N assistant turns of a human message
+    "remind_every": 5,            # model or tool calls between two clear reminders (prevents missed clears in chatty sessions)
+    "remind_interval_seconds": 120,  # also re-remind on next tool call if >=N seconds elapsed at clear mark
+    "min_turns_after_user": 0,    # 0 = do not suppress advisory clear reminders on new human turns (avoids chatty-turn blackouts)
     "subagent_active_seconds": 60,  # treat subagent transcripts modified within N seconds as active
     "plan": "{home}/plans/{project}-{session}/PLAN.md",  # also possible: "{cwd}/PLAN.md"
     "require_filled_plan": True,  # refuse to clear while a part of the plan is blank
@@ -99,11 +100,11 @@ DEFAULTS = {
         "save": "PLAN REMINDER: {tokens} tokens in context. Before you go on, bring {plan} up to date{blank} (NEVER delete or "
                 "prune open/pending/low-priority tasks to save space — only archive completed items). After a clear that file "
                 "is all you have.",
-        "clear": "CONTEXT REMINDER: {tokens} tokens in context. Nothing is forced: finish what you are doing and answer the "
-                 "user first (and you may defer/skip clearing if it would harm active background jobs). At the next good "
-                 "stopping point bring {plan} up to date{blank} (NEVER delete or prune open/pending tasks — only archive "
-                 "completed items), then run `{command}` as the last command of that turn "
-                 "(it waits for running commands to finish and carries standing crons/logs into the resumed session).",
+        "clear": "CONTEXT REMINDER: {tokens} tokens in context. Time to clear — finish your current reply to the user, "
+                 "bring {plan} up to date{blank} (NEVER delete or prune open/pending tasks — only archive completed items), "
+                 "and run `{command}` as the last command of THIS turn (clears are never forced: defer/skip ONLY if clearing "
+                 "would harm an active background job; it waits for running commands to finish and carries standing crons/logs "
+                 "into the resumed session).",
         "resume": "resume from {plan} (sent by self-clear after a clear): read that file, check whatever it says is in flight, "
                   "take the next action, and tell the user in one line that you cleared.{note}",
         "cancelled": "Your self-clear was called off because the user sent a message. Answer it, then run `{command}` again "
@@ -1141,18 +1142,22 @@ def on_tool(cfg, cli, pid, payload):
             os.remove(seen_path)
         return None
     level, plan, seen = "clear" if tokens >= clear else "save", record["plan"], read_json(seen_path)
+    min_turns = int(cfg.get("min_turns_after_user") or 0)
     if level == "clear" and (
         active_subagents(payload["transcript"], payload["sid"], int(cfg.get("subagent_active_seconds") or 0))
-        or is_recent_user_turn(payload["transcript"], int(cfg.get("min_turns_after_user") or 0))
+        or (min_turns > 0 and is_recent_user_turn(payload["transcript"], min_turns))
     ):
         return None
+    now = time.time()
+    interval = int(cfg.get("remind_interval_seconds") or 0)
     if seen.get("level") == level:
         saved = level == "save" and os.path.exists(plan) and os.path.getmtime(plan) > seen["since"]
-        if saved or seen["calls"] + 1 < cfg["remind_every"]:
+        time_due = level == "clear" and interval > 0 and (now - float(seen.get("last_at") or 0)) >= interval
+        if saved or (not time_due and seen["calls"] + 1 < cfg["remind_every"]):
             write(seen_path, json.dumps({**seen, "calls": seen["calls"] + 1}))
             return None
-    since = seen["since"] if seen.get("level") == level else time.time()
-    write(seen_path, json.dumps({"level": level, "calls": 0, "since": since}))
+    since = seen["since"] if seen.get("level") == level else now
+    write(seen_path, json.dumps({"level": level, "calls": 0, "since": since, "last_at": now}))
     lacks = blank(cfg, plan)
     over = oversized(cfg, plan)
     notes = []
