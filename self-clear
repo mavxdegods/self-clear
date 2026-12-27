@@ -498,7 +498,7 @@ def dropped_open_tasks(cfg, path):
 
 def render_restored_plan(cfg, path, limit):
     """Render PLAN.md for SessionStart with Goal + task sections prioritized ahead of decisions so a full
-    decisions section can never starve open tasks under `limit`."""
+    decisions section can never starve open tasks under `limit`. Returns (rendered_text, cut_sections_list)."""
     parts = plan_parts(cfg, path)
     names = list(parts.keys())
     ordered = (
@@ -507,22 +507,23 @@ def render_restored_plan(cfg, path, limit):
         + [n for n in names if n.lower() != "goal" and not _is_task_section(n) and _is_decision_section(n)]
         + [n for n in names if n.lower() != "goal" and not _is_task_section(n) and not _is_decision_section(n)]
     )
-    out, used, truncated = [], 0, False
+    out, used, cuts = [], 0, []
     for name in ordered:
         body = parts.get(name) or ""
         if not body:
             continue
         block = f"## {name}\n{body}"
         if limit and used + len(block) + 2 > limit:
-            truncated = True
             room = max(0, limit - used - 80)
             if room < 120:
                 out.append(f"## {name}\n[... see {path}]")
+                cuts.append(f"{name} (omitted, {len(body)}c)")
                 continue
             block = f"## {name}\n{body[:room]}\n[cut: read the file]"
+            cuts.append(f"{name} (cut {len(body) - room}c)")
         out.append(block)
         used += len(block) + 2
-    return "\n\n".join(out), truncated
+    return "\n\n".join(out), cuts
 
 
 def active_subagents(transcript, sid, max_age=60):
@@ -1165,11 +1166,11 @@ def on_start(cfg, cli, pid, payload):
     arch_file = os.path.join(os.path.dirname(plan), "archive.md")
     if os.path.isfile(arch_file):
         out.append(f"Archived decisions/entries exist in {arch_file} — run `{command()} recall \"<topic>\"` before re-asking the user anything already settled.")
-    content, truncated = render_restored_plan(cfg, plan, int(cfg.get("show_plan_chars") or 0))
+    content, cuts = render_restored_plan(cfg, plan, int(cfg.get("show_plan_chars") or 0))
     if content:
         out.append(fill(texts["restored"], plan=plan, content=content))
-        if truncated:
-            out.append(f"PARTIAL PLAN INJECTED: some sections were truncated to fit hook budget — READ {plan} before acting if you need omitted sections.")
+        if cuts:
+            out.append(f"PARTIAL PLAN — CUT/OMITTED: {', '.join(cuts)}. READ THE FULL FILE ({plan}) BEFORE ACTING — do NOT only tail it.")
     log, chat = last_words(cfg, before) if before else ("", "")
     if log:
         out.append(fill(texts["last"], log=log, transcript=before))

@@ -653,11 +653,11 @@ def test_restored_plan_prioritizes_tasks_ahead_of_decisions(sc, tmp_path):
         "- [in_progress] Ship compound tool batch\n\n"
         "## Key links\n- /tmp/spec.md\n"
     )
-    rendered, truncated = sc.render_restored_plan(cfg, str(plan), limit=3500)
+    rendered, cuts = sc.render_restored_plan(cfg, str(plan), limit=3500)
     assert rendered.index("## Next steps") < rendered.index("## Key decisions")
     assert "Rename legacy endpoints to v2" in rendered
     assert "Ship compound tool batch" in rendered
-    assert truncated is True
+    assert any("Key decisions" in c for c in cuts)
 
 
 def test_dropped_open_task_detected_before_clear(sc, tmp_path):
