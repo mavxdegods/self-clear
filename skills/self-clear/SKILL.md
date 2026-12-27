@@ -7,9 +7,11 @@ description: "Clear your own session and resume by yourself from a bounded PLAN.
 
 You may clear your own session. It only works if your plan stays concise and lets a session with no memory carry on.
 
-1. **Check.** `self-clear context` shows how full your context is. Never clear in the middle of a conversation, while a
-   question to the user is open, or while subagents are still running. Also keep large search/command outputs out of
-   main context (save big dumps to disk and summarize) to avoid rapid context thrashing.
+1. **Check.** `self-clear context` shows how full your context is. Clear ONLY when convenient for BOTH you and the user:
+   never clear in the middle of a conversation, right after giving a long reply/report/options or an open question the user
+   still needs to read and answer (wiping the screen mid-read is disruptive — save `PLAN.md` and wait for the user's reply
+   first), or while subagents are still running. Also keep large search/command outputs out of main context (save big dumps
+   to disk and summarize) to avoid rapid context thrashing.
 2. **Save (bounded <= 14 KB).** `self-clear plan` prints the path of your `PLAN.md`. Bring all five newest-first parts up
    to date for a reader who has seen nothing:
    - **Goal** (<= 300 chars): one-line session goal.
@@ -24,10 +26,15 @@ You may clear your own session. It only works if your plan stays concise and let
    needed, never drop them). If `PLAN.md` exceeds its size cap (16 KB total or any section cap), `self-clear`
    automatically archives older/completed entries into `archive.md` right beside `PLAN.md` before clearing (or run
    `self-clear archive` manually anytime) while preserving 100% of open tasks.
-3. **Clear (never forced — safe with background jobs).** You always have the option to skip or defer clearing if doing so
-   would harm active background jobs, long-running monitors, or critical in-flight work (keep background jobs inside the
-   CLI harness rather than detached `nohup`/`setsid`). When you are ready, run `self-clear` as the last command of your
-   turn, then end the turn. `self-clear -m "..."` adds a short note to the resume message (it does not replace the plan).
+3. **Clear (never forced — convenient for both parties + 15s hold countdown).** Never run `self-clear` right after
+   writing a long reply, report, options list, or asking a question the user still needs to read and answer — update `PLAN.md`,
+   defer, and clear at the next convenient moment (e.g. right after the user answers and before starting the next heavy step, or
+   after wrapping up an autonomous task with no open question). Always defer if clearing would harm active background jobs,
+   long-running monitors, or critical in-flight work (keep background jobs inside the CLI harness rather than detached
+   `nohup`/`setsid`). When convenient, run `self-clear` as the last command of your turn, and **end your reply with**:
+   `"Clearing context in 15s — type 'w' or 'wait' to hold."` (`self-clear` enforces a 15-second grace window and cancels if
+   the user types `w`/`wait`/`hold`/`stop`/`no` or sends a message). `self-clear -m "..."` adds a short note to the resume
+   message (it does not replace the plan).
    - **Active background commands:** `self-clear` automatically waits for running commands (`Claude` / `agy`) to finish
      before sending `/clear`, and snapshots any standing crons/logs so the resumed turn can re-arm or re-attach without
      re-running work.

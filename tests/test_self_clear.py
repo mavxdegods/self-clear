@@ -373,7 +373,7 @@ class TestRunner:
         runner.from_person(b"ft")
         self.sent = b""
         self.event("stop")
-        self.wait(5)
+        self.wait(17)
         assert b"/clear" in self.sent and self.sent.endswith(b"\r")
         runner.from_person(b"!")  # typed while it clears
         self.event(f"start {B}")
@@ -408,7 +408,7 @@ class TestRunner:
     def test_a_clear_that_does_not_happen_is_tried_again_then_given_up(self, runner, sc):
         self.ask()
         self.event("stop")
-        self.wait(60)
+        self.wait(80)
         assert self.sent.count(b"/clear") == 3 and runner.state == "idle"
         assert "SELF_CLEAR_FAILED" in Path(sc.ROOT, "log").read_text() and b"resume" not in self.sent
 
@@ -425,7 +425,7 @@ class TestRunner:
         (self.run / "meta.json").write_text(json.dumps({"plan": str(plan), "transcript": str(tx), "force": False}))
         self.ask()
         self.event("stop")
-        self.wait(8)
+        self.wait(18)
         assert b"/clear" not in self.sent
         assert "SELF_CLEAR_WAITING_TASKS" in Path(sc.ROOT, "log").read_text()
         # Once the task finishes, the next check proceeds cleanly to /clear
@@ -433,6 +433,16 @@ class TestRunner:
             f.write(json.dumps({"step_index": 12, "content": f'Task id "{A}/task-10" finished with result: ok'}) + "\n")
         self.wait(8)
         assert b"/clear" in self.sent and self.sent.endswith(b"\r")
+
+    def test_grace_window_holds_for_15s_and_cancels_on_w_or_wait(self, runner, sc):
+        self.ask()
+        self.event("stop")
+        self.wait(10)
+        assert b"/clear" not in self.sent
+        runner.from_person(b"w")
+        self.wait(1)
+        assert b"/clear" not in self.sent and runner.state == "idle"
+        assert "SELF_CLEAR_CANCELLED" in Path(sc.ROOT, "log").read_text()
 
 
 def test_open_background_tasks_snapshot_and_on_start_resume(sc, tmp_path):
@@ -569,7 +579,7 @@ def test_clear_reminder_no_chatty_turn_blackout_and_time_re_remind(sc, tmp_path)
     sc.write(sc.record_path(99901), json.dumps({"sid": sid, "plan": str(plan), "cwd": str(tmp_path), "cli": "claude"}))
     p = {"sid": sid, "transcript": str(tr), "cwd": str(tmp_path)}
     first = sc.on_tool(cfg, "claude", 99901, p)
-    assert first and "Time to clear" in first and "THIS turn" in first
+    assert first and "convenient for BOTH" in first and "15s" in first
     # Debounced on immediate next call
     assert sc.on_tool(cfg, "claude", 99901, p) is None
     # After 120s elapsed, next tool call re-reminds even with calls < remind_every
@@ -578,7 +588,7 @@ def test_clear_reminder_no_chatty_turn_blackout_and_time_re_remind(sc, tmp_path)
     seen["last_at"] = sc.time.time() - 130
     sc.write(seen_p, json.dumps(seen))
     again = sc.on_tool(cfg, "claude", 99901, p)
-    assert again and "Time to clear" in again
+    assert again and "convenient for BOTH" in again
 
 
 def test_stop_hook_one_shot_end_of_turn_nudge(sc, tmp_path):

@@ -58,6 +58,7 @@ DEFAULTS = {
     "remind_every": 5,            # model or tool calls between two clear reminders (prevents missed clears in chatty sessions)
     "remind_interval_seconds": 120,  # also re-remind on next tool call if >=N seconds elapsed at clear mark
     "min_turns_after_user": 0,    # 0 = do not suppress advisory clear reminders on new human turns (avoids chatty-turn blackouts)
+    "grace_seconds": 15,          # seconds to wait after turn ends so user can type 'w'/'wait' (or send a message) to hold; 0 = off
     "subagent_active_seconds": 60,  # treat subagent transcripts modified within N seconds as active
     "plan": "{home}/plans/{project}-{session}/PLAN.md",  # also possible: "{cwd}/PLAN.md"
     "require_filled_plan": True,  # refuse to clear while a part of the plan is blank
@@ -104,13 +105,15 @@ DEFAULTS = {
                 "drop articles/filler/hedging, fragments + short synonyms, no arrows or invented abbreviations, keep not/never/no/only "
                 "+ backticks/paths/IDs/quotes verbatim; NEVER delete or prune open/pending/low-priority tasks — only archive completed "
                 "items). After a clear that file is all you have.",
-        "clear": "CONTEXT REMINDER: {tokens} tokens in context. Time to clear — finish your current reply to the user, "
-                 "bring {plan} up to date{blank} (write caveman-terse: drop articles/filler/hedging, no arrows or invented abbreviations, "
-                 "keep not/never/no/only + backticks/paths/IDs/quotes verbatim; NEVER delete or prune open/pending tasks — only archive "
-                 "completed items), "
-                 "and run `{command}` as the last command of THIS turn (clears are never forced: defer/skip ONLY if clearing "
-                 "would harm an active background job; it waits for running commands to finish and carries standing crons/logs "
-                 "into the resumed session).",
+        "clear": "CONTEXT REMINDER: {tokens} tokens in context. First bring {plan} up to date{blank} (write caveman-terse: drop "
+                 "articles/filler/hedging, no arrows or invented abbreviations, keep not/never/no/only + backticks/paths/IDs/quotes "
+                 "verbatim; NEVER delete or prune open/pending tasks — only archive completed items). "
+                 "Clear ONLY when convenient for BOTH you and the user (e.g. after finishing an autonomous step with no open question, "
+                 "or right after the user replies and before starting the next heavy phase). When you DO run `{command}`, end your reply "
+                 "with: \"Clearing context in 15s — type 'w' or 'wait' to hold.\" NEVER run `{command}` right after giving "
+                 "the user a long reply, report, options list, or open question they still need to read and answer — wiping the screen "
+                 "mid-read is disruptive; update {plan} now, defer, and clear once the user replies. Also defer if clearing would harm "
+                 "an active background job (it waits for running commands to finish and carries standing crons/logs into the resumed session).",
         "resume": "resume from {plan} (sent by self-clear after a clear): read that file, check whatever it says is in flight, "
                   "take the next action, and tell the user in one line that you cleared.{note}",
         "cancelled": "Your self-clear was called off because the user sent a message. Answer it, then run `{command}` again "
@@ -1318,10 +1321,10 @@ def on_stop(cfg, cli, pid, payload):
                         "decision": "block",
                         "reason": (
                             f"Context is at {tokens // 1000}k tokens and you finished your reply without self-clearing. "
-                            f"Before stopping: update {plan} (keep within caps via `{command()} archive`, NEVER drop open tasks or active decisions) "
-                            f"and run `{command()}` as your last command. "
-                            "(Clears are never forced: if clearing would harm an active background job, reply briefly why you are deferring and stop — "
-                            "this nudge fires at most once per turn.)"
+                            f"If it is convenient for BOTH you and the user right now, update {plan} (keep within caps via `{command()} archive`, NEVER drop open tasks or active decisions), "
+                            f"run `{command()}` as your last command, and end your reply with: \"Clearing context in 15s — type 'w' or 'wait' to hold.\" "
+                            "(Clears are NEVER forced: DEFER if you just gave the user a long reply/report/options or asked a question they still need to read and answer — never wipe the screen mid-read — "
+                            "or if clearing would harm an active background job. Just update the plan if needed and stop; this nudge fires at most once per turn.)"
                         ),
                     }
     tell_runner(pid, "stop")
@@ -1486,9 +1489,19 @@ class Runner:
                 self.clear() if self.state == "clearing" else self.resume()
             return
         waited = now - self.since
+        if self.state == "settle":
+            if self.draft.strip().lower() in ("w", "wait", "hold", "stop", "no"):
+                req_path = os.path.join(self.folder, "request")
+                if os.path.exists(req_path):
+                    os.remove(req_path)
+                self.finish("SELF_CLEAR_CANCELLED: user typed hold during grace window")
+                return
+            meta = read_json(os.path.join(self.folder, "meta.json"))
+            grace = 0 if meta.get("force") else max(0, int(config().get("grace_seconds") or 0))
+            if waited < grace:
+                return
         if self.state == "settle" and now - self.last_key > self.TYPING:
-            if now - max(self.last_output, self.since) > self.SETTLE or waited > self.SETTLE_MAX:
-                meta = read_json(os.path.join(self.folder, "meta.json"))
+            if now - max(self.last_output, self.since) > self.SETTLE or waited > max(self.SETTLE_MAX, grace):
                 if not meta.get("force") and meta.get("transcript"):
                     if self.tasks_next_check is not None and now < self.tasks_next_check:
                         return
