@@ -607,15 +607,18 @@ def test_runner_waits_for_pty_echo_to_settle_before_enter_and_retries_enter(sc, 
         runner = sc.Runner("codex", w_fd, str(folder), "/clear")
         runner.go("resuming")
         runner.type_line("resume from /tmp/PLAN.md " + ("x" * 600))
-        # Simulate first word already flushed & echoed back before check_echo runs at now+1.3
-        runner.keys.clear()
+        # Non-slash resume prompt is queued as a single atomic bracketed paste (\x1b[200~ ... \x1b[201~)
+        assert any(payload.startswith(b"\x1b[200~resume from /tmp/PLAN.md") and payload.endswith(b"\x1b[201~") for _, payload in runner.keys)
+        # Flush paste to pipe and simulate echo back before check_echo runs at now+1.3
+        for i in range(len(runner.keys)):
+            runner.keys[i] = (0.0, runner.keys[i][1])
+        runner.step()
+        chunk = os.read(r_fd, 4096)
+        assert b"\x1b[200~resume from /tmp/PLAN.md" in chunk and chunk.endswith(b"\x1b[201~") and b"\r" not in chunk
         runner.saw(b"resume")
         now = sc.time.time()
         runner.check_echo(now)
-        # Flush `rest` written to pipe
         runner.step()
-        chunk = os.read(r_fd, 4096)
-        assert b"xxxxxx" in chunk and b"\r" not in chunk
 
         # While TUI is still echoing frames (last_output fresh), Enter must wait even past ENTER_QUIET
         runner.last_output = sc.time.time()

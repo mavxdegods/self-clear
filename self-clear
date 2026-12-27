@@ -1396,12 +1396,21 @@ class Runner:
         self.state, self.since = state, time.time()
 
     def type_line(self, text, delay=0.0):
-        """Type a line and send it, but only into the prompt box. A CLI may open a dialog of its own after a turn, and Enter
-        would answer it. So the first word goes first, and the rest and Enter follow only once that word shows on screen."""
+        """Paste a prompt (or type a slash command) and send it, only into the prompt box. A CLI may open a dialog of its
+        own after a turn, and Enter would answer it. So Enter follows only once the first word shows on screen."""
         now = time.time() + delay
         word = text.split(" ")[0]
-        self.keys = [(now, b"\x05" + b"\x15" * (self.draft.count("\n") + 2)), (now + 0.3, word.encode())]
-        self.check, self.echo, self.pending_enter, self.retry_at = (now + 1.3, word, text[len(word):]), b"", None, None
+        if text.startswith("/"):
+            self.keys = [(now, b"\x05" + b"\x15" * (self.draft.count("\n") + 2)), (now + 0.3, word.encode())]
+            rest = text[len(word):]
+        else:
+            # Atomic bracketed paste: instant, single frame, and safe against burst-paste stalls.
+            self.keys = [
+                (now, b"\x05" + b"\x15" * (self.draft.count("\n") + 2)),
+                (now + 0.3, b"\x1b[200~" + text.encode() + b"\x1b[201~"),
+            ]
+            rest = ""
+        self.check, self.echo, self.pending_enter, self.retry_at = (now + 1.3, word, rest), b"", None, None
 
     def check_echo(self, now):
         _, word, rest = self.check
@@ -1409,8 +1418,6 @@ class Runner:
         seen = re.sub(rb"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?<>=]*[a-zA-Z]|\s", b"", self.echo)
         if word.encode() in seen:
             self.blocked_since, self.since = None, now
-            # Enter waits until the CLI finishes echoing/rendering `rest` (long prompts can take seconds on TUI CLIs;
-            # sending Enter mid-stream gets swallowed by burst-paste detection).
             if rest:
                 self.keys.append((now, rest.encode()))
             self.pending_enter = (now + self.ENTER_QUIET, now + self.ENTER_MAX_WAIT, 1)
