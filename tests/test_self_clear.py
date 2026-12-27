@@ -637,3 +637,67 @@ def test_runner_waits_for_pty_echo_to_settle_before_enter_and_retries_enter(sc, 
     finally:
         os.close(r_fd)
         os.close(w_fd)
+
+
+def test_restored_plan_prioritizes_tasks_ahead_of_decisions(sc, tmp_path):
+    cfg = json.loads(json.dumps(sc.DEFAULTS))
+    plan = tmp_path / "PLAN.md"
+    big_decisions = "\n".join(f"- Decision #{i}: " + ("x" * 220) for i in range(25))
+    plan.write_text(
+        "# PLAN\n\n"
+        "## Goal\nKeep tasks visible across clears.\n\n"
+        f"## Key decisions\n{big_decisions}\n\n"
+        "## Do not do / rejected\n- None\n\n"
+        "## Next steps\n"
+        "- [wait] Rename legacy endpoints to v2\n"
+        "- [in_progress] Ship compound tool batch\n\n"
+        "## Key links\n- /tmp/spec.md\n"
+    )
+    rendered, truncated = sc.render_restored_plan(cfg, str(plan), limit=3500)
+    assert rendered.index("## Next steps") < rendered.index("## Key decisions")
+    assert "Rename legacy endpoints to v2" in rendered
+    assert "Ship compound tool batch" in rendered
+    assert truncated is True
+
+
+def test_dropped_open_task_detected_before_clear(sc, tmp_path):
+    cfg = json.loads(json.dumps(sc.DEFAULTS))
+    plan = tmp_path / "PLAN.md"
+    plan.write_text(
+        "# PLAN\n\n"
+        "## Goal\nShip v2.\n\n"
+        "## Key decisions\n- Decouple legacy-to-v2 rename.\n\n"
+        "## Do not do / rejected\n- none\n\n"
+        "## Next steps\n"
+        "- [in_progress] Build thin proxy\n"
+        "- [blocked] Rename legacy endpoints to v2\n\n"
+        "## Key links\n- /tmp/spec.md\n"
+    )
+    sc.snapshot_open_tasks(cfg, str(plan))
+
+    # Silently drop the blocked task while leaving a mention in Key decisions
+    plan.write_text(
+        "# PLAN\n\n"
+        "## Goal\nShip v2.\n\n"
+        "## Key decisions\n- Decouple legacy-to-v2 rename.\n\n"
+        "## Do not do / rejected\n- none\n\n"
+        "## Next steps\n"
+        "- [in_progress] Build thin proxy\n\n"
+        "## Key links\n- /tmp/spec.md\n"
+    )
+    dropped = sc.dropped_open_tasks(cfg, str(plan))
+    assert any("Rename legacy endpoints" in d for d in dropped)
+
+    # Marking it [done] accounts for it cleanly
+    plan.write_text(
+        "# PLAN\n\n"
+        "## Goal\nShip v2.\n\n"
+        "## Key decisions\n- Decouple legacy-to-v2 rename.\n\n"
+        "## Do not do / rejected\n- none\n\n"
+        "## Next steps\n"
+        "- [in_progress] Build thin proxy\n"
+        "- [done] Rename legacy endpoints to v2\n\n"
+        "## Key links\n- /tmp/spec.md\n"
+    )
+    assert sc.dropped_open_tasks(cfg, str(plan)) == []
+

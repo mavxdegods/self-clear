@@ -406,6 +406,119 @@ def archive_plan(cfg, path):
     return before, len(out.encode("utf-8")), archive_path, len(archived)
 
 
+_TASK_STOPWORDS = frozenset({
+    "with", "from", "that", "this", "into", "after", "before", "when", "then", "than", "only", "still",
+    "next", "wait", "ready", "blocked", "open", "high", "urgent", "item", "state", "task", "tasks",
+    "done", "more", "most", "some", "have", "will", "needs", "need", "should", "must", "each", "both",
+})
+
+
+def _task_tokens(text):
+    clean = re.sub(r"[`*_~]", "", text or "")
+    ids = {m.lower() for m in re.findall(r"\b(?:[a-z]{2,6}-\d+)\b|#\d{2,}\b", clean, re.I)}
+    words = {w.lower() for w in re.findall(r"[a-zA-Z][a-zA-Z0-9_-]{3,}", clean) if w.lower() not in _TASK_STOPWORDS}
+    return ids, words
+
+
+def _extract_open_tasks(cfg, path):
+    parts = plan_parts(cfg, path)
+    items = []
+    for name, body in parts.items():
+        if not (_is_task_section(name) and body):
+            continue
+        for line in body.splitlines():
+            s = line.strip()
+            if not s or re.match(r"^\|\s*---", s) or re.match(r"^\|\s*(?:Item|Task)\s*\|", s, re.I):
+                continue
+            if _is_done_task_line(s):
+                continue
+            if s.startswith("|"):
+                label = re.sub(r"[`*_~]", "", s.strip("|").split("|", 1)[0]).strip()
+            elif re.match(r"^[-*]\s+\S", s):
+                label = re.sub(r"[`*_~]", "", re.sub(r"^[-*]\s+(?:\[[^\]]*\]\s*)?", "", s)).strip()
+            else:
+                continue
+            ids, words = _task_tokens(label)
+            if ids or (s.startswith("|") and words) or len(words) >= 2:
+                items.append({"label": label[:100], "ids": sorted(ids), "words": sorted(words)})
+    return items
+
+
+def _open_tasks_snapshot_path(plan_path):
+    return os.path.join(os.path.dirname(os.path.realpath(plan_path)), ".open-tasks.json")
+
+
+def snapshot_open_tasks(cfg, path):
+    if not os.path.isfile(path):
+        return []
+    items = _extract_open_tasks(cfg, path)
+    try:
+        write(_open_tasks_snapshot_path(path), json.dumps({"saved_at": time.time(), "tasks": items}, indent=1))
+    except OSError:
+        pass
+    return items
+
+
+def dropped_open_tasks(cfg, path):
+    snap = _open_tasks_snapshot_path(path)
+    if not (os.path.isfile(snap) and os.path.isfile(path)):
+        return []
+    prev = read_json(snap).get("tasks") or []
+    if not prev:
+        return []
+    parts = plan_parts(cfg, path)
+    arch_path = os.path.join(os.path.dirname(os.path.realpath(path)), "archive.md")
+    arch_text = read(arch_path) if os.path.isfile(arch_path) else ""
+    accounted = "\n".join([
+        *(body for name, body in parts.items() if _is_task_section(name) or "reject" in name.lower() or "do not" in name.lower()),
+        arch_text,
+    ])
+    acc_ids, acc_words = _task_tokens(accounted)
+    dropped = []
+    for item in prev:
+        ids = set(item.get("ids") or [])
+        words = set(item.get("words") or [])
+        if ids and (ids & acc_ids):
+            continue
+        if words:
+            overlap = len(words & acc_words)
+            if overlap >= 2 or (overlap / len(words)) >= 0.4:
+                continue
+        elif not ids:
+            continue
+        dropped.append(item.get("label") or "")
+    return [d for d in dropped if d]
+
+
+def render_restored_plan(cfg, path, limit):
+    """Render PLAN.md for SessionStart with Goal + task sections prioritized ahead of decisions so a full
+    decisions section can never starve open tasks under `limit`."""
+    parts = plan_parts(cfg, path)
+    names = list(parts.keys())
+    ordered = (
+        [n for n in names if n.lower() == "goal"]
+        + [n for n in names if n.lower() != "goal" and _is_task_section(n)]
+        + [n for n in names if n.lower() != "goal" and not _is_task_section(n) and _is_decision_section(n)]
+        + [n for n in names if n.lower() != "goal" and not _is_task_section(n) and not _is_decision_section(n)]
+    )
+    out, used, truncated = [], 0, False
+    for name in ordered:
+        body = parts.get(name) or ""
+        if not body:
+            continue
+        block = f"## {name}\n{body}"
+        if limit and used + len(block) + 2 > limit:
+            truncated = True
+            room = max(0, limit - used - 80)
+            if room < 120:
+                out.append(f"## {name}\n[... see {path}]")
+                continue
+            block = f"## {name}\n{body[:room]}\n[cut: read the file]"
+        out.append(block)
+        used += len(block) + 2
+    return "\n\n".join(out), truncated
+
+
 def active_subagents(transcript, sid, max_age=60):
     """Return active subagent descriptions for this session (subagent transcripts modified within `max_age` seconds)."""
     if not (transcript and sid and max_age > 0):
@@ -1041,14 +1154,16 @@ def on_start(cfg, cli, pid, payload):
     plan, texts = record["plan"], cfg["texts"]
     if not os.path.exists(plan):
         write(plan, template(cfg))
+    snapshot_open_tasks(cfg, plan)
     out = [fill(texts["start"], plan=plan, command=command())]
     arch_file = os.path.join(os.path.dirname(plan), "archive.md")
     if os.path.isfile(arch_file):
         out.append(f"Archived decisions/entries exist in {arch_file} — run `{command()} recall \"<topic>\"` before re-asking the user anything already settled.")
-    content = "\n\n".join(f"## {name}\n{body}" for name, body in plan_parts(cfg, plan).items() if body)
+    content, truncated = render_restored_plan(cfg, plan, int(cfg.get("show_plan_chars") or 0))
     if content:
-        limit = cfg["show_plan_chars"]
-        out.append(fill(texts["restored"], plan=plan, content=content[:limit] + ("\n[cut: read the file]" if len(content) > limit else "")))
+        out.append(fill(texts["restored"], plan=plan, content=content))
+        if truncated:
+            out.append(f"PARTIAL PLAN INJECTED: some sections were truncated to fit hook budget — READ {plan} before acting if you need omitted sections.")
     log, chat = last_words(cfg, before) if before else ("", "")
     if log:
         out.append(fill(texts["last"], log=log, transcript=before))
@@ -1538,6 +1653,12 @@ def clear(note, force=False):
             raise Refused(f"SELF_CLEAR_PLAN_TOO_LARGE: not cleared. {plan} exceeds its budget ({', '.join(over)}). "
                           "Active decisions and open tasks are never silently evicted: mark obsolete decisions `[superseded]` "
                           f"or finished tasks `[done]` (or tighten wording), then run `{command()} archive` and retry.")
+    if not force:
+        dropped = dropped_open_tasks(cfg, plan)
+        if dropped:
+            raise Refused(f"SELF_CLEAR_TASKS_DROPPED: not cleared — open task(s) silently removed from plan ({'; '.join(dropped[:5])}). "
+                          "Restore them, mark finished tasks `[done]`, or pass `--force` to clear anyway.")
+    snapshot_open_tasks(cfg, plan)
     if not force:
         subs = active_subagents(record.get("transcript"), record.get("sid"), int(cfg.get("subagent_active_seconds") or 0))
         if subs:
