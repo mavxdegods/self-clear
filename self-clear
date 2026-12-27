@@ -87,9 +87,10 @@ DEFAULTS = {
         "Key links": 2000,
     },
     "texts": {
-        "start": "Your plan file: {plan}. It belongs to this session and stays the same after a clear. Write it ULTRA-TERSE / "
-                 "CAVEMAN style — fewest words possible (fragments, symbols ->/=/w/, zero filler/articles/prose; keep exact IDs, "
-                 "paths, SHAs, commands, numbers, and user quotes intact) so 100% of tasks & decisions fit without truncation. "
+        "start": "Your plan file: {plan}. It belongs to this session and stays the same after a clear. Write caveman-terse to cut "
+                 "tokens ~45%: drop articles (a/an/the), filler, hedging, connectives; use fragments + short synonyms; NO arrows "
+                 "or invented abbreviations (cfg/impl/req/w/ save zero BPE tokens); NEVER drop not/never/no/only/except; keep "
+                 "backticks, code, URLs, paths, commands, dates, IDs, numbers, headings, and user quotes verbatim. "
                  "Save settled decisions/tables the same turn, replace superseded bullets in place, and NEVER delete or prune "
                  "open tasks or active decisions to save space — only archive completed/superseded items. "
                  "To clear yourself, bring it up to date, then run `{command}` as the last command of a turn.",
@@ -99,12 +100,14 @@ DEFAULTS = {
         "tasks": "Open background tasks / standing crons from before the clear (re-attach or re-arm without re-running):\n{tasks}",
         "recalled": "Recalled from archived/past plans (auto-recall):\n{hits}",
         "shown": "Before the clear:\n{log}",  # drawn on your screen; the CLIs hide what a hook tells the model
-        "save": "PLAN REMINDER: {tokens} tokens in context. Before you go on, bring {plan} up to date{blank} (write ULTRA-TERSE / "
-                "CAVEMAN: fewest words, fragments + symbols ->/=/w/, keep exact IDs/paths/SHAs/quotes; NEVER delete or prune "
-                "open/pending/low-priority tasks to save space — only archive completed items). After a clear that file is all you have.",
+        "save": "PLAN REMINDER: {tokens} tokens in context. Before you go on, bring {plan} up to date{blank} (write caveman-terse: "
+                "drop articles/filler/hedging, fragments + short synonyms, no arrows or invented abbreviations, keep not/never/no/only "
+                "+ backticks/paths/IDs/quotes verbatim; NEVER delete or prune open/pending/low-priority tasks — only archive completed "
+                "items). After a clear that file is all you have.",
         "clear": "CONTEXT REMINDER: {tokens} tokens in context. Time to clear — finish your current reply to the user, "
-                 "bring {plan} up to date{blank} (write ULTRA-TERSE / CAVEMAN: fewest words, keep exact IDs/paths/SHAs/quotes; "
-                 "NEVER delete or prune open/pending tasks — only archive completed items), "
+                 "bring {plan} up to date{blank} (write caveman-terse: drop articles/filler/hedging, no arrows or invented abbreviations, "
+                 "keep not/never/no/only + backticks/paths/IDs/quotes verbatim; NEVER delete or prune open/pending tasks — only archive "
+                 "completed items), "
                  "and run `{command}` as the last command of THIS turn (clears are never forced: defer/skip ONLY if clearing "
                  "would harm an active background job; it waits for running commands to finish and carries standing crons/logs "
                  "into the resumed session).",
