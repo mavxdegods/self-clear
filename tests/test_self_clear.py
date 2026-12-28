@@ -714,3 +714,72 @@ def test_dropped_open_task_detected_before_clear(sc, tmp_path):
     )
     assert sc.dropped_open_tasks(cfg, str(plan)) == []
 
+
+def test_undelivered_queued_messages_preserved_across_clear(sc, tmp_path, monkeypatch):
+    """Queued messages dropped by /clear are detected across agy/claude/codex and injected on resume."""
+    # 1. agy
+    agy_sid = "11111111-2222-3333-4444-555555555555"
+    agy_dir = tmp_path / ".gemini" / "antigravity-cli"
+    (agy_dir / "brain" / agy_sid / ".system_generated" / "logs").mkdir(parents=True)
+    agy_tp = agy_dir / "brain" / agy_sid / ".system_generated" / "logs" / "transcript.jsonl"
+    agy_tp.write_text(
+        json.dumps({"step_index": 0, "type": "USER_INPUT", "created_at": "2026-12-28T04:20:00Z", "content": "<USER_REQUEST>\nyes\n</USER_REQUEST>"}) + "\n"
+    )
+    (agy_dir / "history.jsonl").write_text(
+        "\n".join([
+            json.dumps({"conversationId": agy_sid, "timestamp": 1798431600000, "display": "yes"}),
+            json.dumps({"conversationId": agy_sid, "timestamp": 1798432132000, "display": "yes"}),
+            json.dumps({"conversationId": agy_sid, "timestamp": 1798432133000, "display": "follow up task"}),
+            json.dumps({"conversationId": agy_sid, "timestamp": 1798432134000, "display": "/clear", "type": "slash_command"}),
+        ]) + "\n"
+    )
+    assert sc.undelivered_queued("agy", agy_sid, str(agy_tp), home=str(tmp_path)) == ["yes", "follow up task"]
+
+    # 2. Claude Code
+    claude_sid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    c_tp = tmp_path / ".claude" / "projects" / "demo" / f"{claude_sid}.jsonl"
+    c_tp.parent.mkdir(parents=True)
+    c_tp.write_text(
+        "\n".join([
+            json.dumps({"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-28T04:20:00Z", "content": "done msg"}),
+            json.dumps({"type": "queue-operation", "operation": "remove", "timestamp": "2026-12-28T04:20:05Z", "content": "done msg"}),
+            json.dumps({"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-28T04:28:00Z", "content": "queued claude msg"}),
+        ]) + "\n"
+    )
+    assert sc.undelivered_queued("claude", claude_sid, str(c_tp), home=str(tmp_path)) == ["queued claude msg"]
+
+    # 3. Codex
+    codex_sid = "01a2b999-1111-7777-8888-999999999999"
+    x_tp = tmp_path / ".codex" / "sessions" / "2026" / "12" / "28" / f"rollout-2026-12-28T04-20-00-{codex_sid}.jsonl"
+    x_tp.parent.mkdir(parents=True)
+    x_tp.write_text(
+        json.dumps({"timestamp": "2026-12-28T04:20:01Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "run $skill"}]}}) + "\n"
+    )
+    (tmp_path / ".codex" / "history.jsonl").write_text(
+        "\n".join([
+            json.dumps({"session_id": codex_sid, "ts": 1798431600, "text": "run [$skill](/tmp/skill/SKILL.md)"}),
+            json.dumps({"session_id": codex_sid, "ts": 1798432100, "text": "queued codex msg"}),
+        ]) + "\n"
+    )
+    assert sc.undelivered_queued("codex", codex_sid, str(x_tp), home=str(tmp_path)) == ["queued codex msg"]
+
+    # 4. Runner.resume() injects queued messages right into the Turn 1 prompt and sets dedup flag
+    folder = tmp_path / "run-q"
+    folder.mkdir()
+    (folder / "meta.json").write_text(json.dumps({"transcript": str(agy_tp)}))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    orig_uq = sc.undelivered_queued
+    monkeypatch.setattr(sc, "undelivered_queued", lambda cli, sid, tp=None, home=None: orig_uq(cli, sid, tp, home=str(tmp_path)))
+    r_fd, w_fd = os.pipe()
+    try:
+        p = sc.Runner("agy", w_fd, str(folder), "/clear")
+        p.old_sid = agy_sid
+        p.prompt = "resume from PLAN.md"
+        p.resume()
+        assert "follow up task" in p.prompt
+        assert sc.queued_already_injected(agy_sid)
+    finally:
+        os.close(r_fd)
+        os.close(w_fd)
+
+

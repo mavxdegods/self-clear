@@ -1138,6 +1138,231 @@ def consume_task_snapshot(plan_path):
     return "\n".join(lines[:10])
 
 
+def _norm_queued(text):
+    """Normalize text for history-vs-transcript matching across Claude Code, Codex, and agy."""
+    s = re.sub(r"\[\$([A-Za-z0-9_.-]+)\]\([^)]+\)", r"$\1", text or "")
+    return re.sub(r"\s+", " ", s.strip())
+
+
+def _parse_ts(val):
+    if val is None:
+        return None
+    if isinstance(val, (int, float)):
+        return float(val) / 1000.0 if val > 1e12 else float(val)
+    if isinstance(val, str):
+        try:
+            return datetime.datetime.fromisoformat(val.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def _is_skippable_queued(text):
+    s = (text or "").strip()
+    return not s or s.startswith("/") or s.startswith("resume from ")
+
+
+def _read_tail_lines(path, max_bytes=4_000_000):
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - max_bytes))
+            if size > max_bytes:
+                f.readline()
+            return f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+
+
+def undelivered_queued(cli, sid, transcript=None, home=None):
+    """Return verbatim queued user messages from `sid` never delivered before /clear (Claude, Codex, agy)."""
+    if not (cli and sid):
+        return []
+    home = os.path.expanduser(home or "~")
+
+    if cli == "agy":
+        hist = os.path.join(home, ".gemini", "antigravity-cli", "history.jsonl")
+        if not os.path.isfile(hist):
+            return []
+        tp = transcript
+        if tp and tp.endswith("/transcript.jsonl"):
+            full = tp[:-len("transcript.jsonl")] + "transcript_full.jsonl"
+            if os.path.isfile(full):
+                tp = full
+        if not (tp and os.path.isfile(tp)):
+            cand_full = os.path.join(home, ".gemini", "antigravity-cli", "brain", sid, ".system_generated", "logs", "transcript_full.jsonl")
+            cand_short = os.path.join(home, ".gemini", "antigravity-cli", "brain", sid, ".system_generated", "logs", "transcript.jsonl")
+            tp = cand_full if os.path.isfile(cand_full) else (cand_short if os.path.isfile(cand_short) else None)
+        if not tp:
+            return []
+        delivered = []
+        for line in _read_tail_lines(tp):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("type") == "USER_INPUT":
+                c = d.get("content") or ""
+                m = re.search(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", c, re.S)
+                delivered.append((_parse_ts(d.get("created_at")), _norm_queued(m.group(1) if m else c)))
+        out = []
+        for line in _read_tail_lines(hist):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("conversationId") != sid or d.get("type") == "slash_command":
+                continue
+            txt = d.get("display") or ""
+            if _is_skippable_queued(txt):
+                continue
+            hts = _parse_ts(d.get("timestamp"))
+            nm = _norm_queued(txt)
+            if not any(
+                (hts is None or tts is None or tts >= hts - 5.0)
+                and (nm in ttxt or (len(nm) > 60 and nm[:60] in ttxt))
+                for tts, ttxt in delivered
+            ):
+                out.append(txt)
+        return out
+
+    if cli == "claude":
+        tp = transcript if (transcript and os.path.isfile(transcript)) else None
+        if not tp:
+            paths = glob.glob(os.path.join(home, ".claude", "projects", "*", f"{sid}.jsonl"))
+            tp = max(paths, key=os.path.getmtime) if paths else None
+        if not tp:
+            return []
+        pending, delivered = [], []
+        for line in _read_tail_lines(tp):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            ts = _parse_ts(d.get("timestamp"))
+            t = d.get("type")
+            if t == "queue-operation":
+                op = d.get("operation")
+                content = d.get("content") or ""
+                if op == "enqueue" and not _is_skippable_queued(content):
+                    pending.append((ts, content))
+                elif op == "popAll":
+                    pending.clear()
+                elif op in ("remove", "dequeue"):
+                    nc = _norm_queued(content)
+                    if nc:
+                        for idx, (_, ptxt) in enumerate(pending):
+                            if _norm_queued(ptxt) == nc:
+                                pending.pop(idx)
+                                break
+                    elif pending:
+                        pending.pop(0)
+            elif t == "attachment" and (d.get("attachment") or {}).get("type") == "queued_command":
+                delivered.append((ts, _norm_queued(str(d["attachment"].get("prompt") or ""))))
+            elif t == "user":
+                msg = d.get("message") or {}
+                c = msg.get("content") if isinstance(msg, dict) else msg
+                if isinstance(c, str):
+                    delivered.append((ts, _norm_queued(c)))
+                elif isinstance(c, list):
+                    parts = [b.get("text") or "" for b in c if isinstance(b, dict) and b.get("type") == "text"]
+                    if parts:
+                        delivered.append((ts, _norm_queued("\n".join(parts))))
+        out = []
+        for enq_ts, txt in pending:
+            nm = _norm_queued(txt)
+            if not any(
+                (enq_ts is None or tts is None or tts >= enq_ts - 5.0)
+                and (nm in ttxt or (len(nm) > 60 and nm[:60] in ttxt))
+                for tts, ttxt in delivered
+            ):
+                out.append(txt)
+        return out
+
+    if cli == "codex":
+        hist = os.path.join(home, ".codex", "history.jsonl")
+        tp = transcript if (transcript and os.path.isfile(transcript)) else None
+        if not tp:
+            paths = glob.glob(os.path.join(home, ".codex", "sessions", "*", "*", "*", f"rollout-*{sid}.jsonl"))
+            tp = max(paths, key=os.path.getmtime) if paths else None
+        if not (os.path.isfile(hist) and tp):
+            return []
+        delivered = []
+        for line in _read_tail_lines(tp):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            ts = _parse_ts(d.get("timestamp"))
+            t = d.get("type")
+            p = d.get("payload") or {}
+            if t == "event_msg" and p.get("type") == "user_message":
+                delivered.append((ts, _norm_queued(str(p.get("message") or ""))))
+            elif t == "response_item" and p.get("type") == "message" and p.get("role") == "user":
+                parts = [b.get("text") or "" for b in (p.get("content") or []) if isinstance(b, dict) and b.get("text")]
+                if parts:
+                    delivered.append((ts, _norm_queued("\n".join(parts))))
+            elif p.get("type") == "item_completed" and (p.get("item") or {}).get("type") == "UserMessage":
+                c = (p.get("item") or {}).get("content")
+                if isinstance(c, str):
+                    delivered.append((ts, _norm_queued(c)))
+                elif isinstance(c, list):
+                    delivered.append((ts, _norm_queued("\n".join(b.get("text") or "" for b in c if isinstance(b, dict)))))
+        out = []
+        for line in _read_tail_lines(hist):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("session_id") != sid:
+                continue
+            txt = d.get("text") or ""
+            if _is_skippable_queued(txt):
+                continue
+            hts = _parse_ts(d.get("ts"))
+            nm = _norm_queued(txt)
+            if not any(
+                (hts is None or tts is None or tts >= hts - 5.0)
+                and (nm in ttxt or (len(nm) > 60 and nm[:60] in ttxt))
+                for tts, ttxt in delivered
+            ):
+                out.append(txt)
+        return out
+
+    return []
+
+
+def _queued_flag_path(sid):
+    return os.path.join(STATE, "queued", f"injected-{re.sub(r'[^\\w-]', '', sid)[:12]}.flag")
+
+
+def mark_queued_injected(sid):
+    if sid:
+        write(_queued_flag_path(sid), str(time.time()))
+
+
+def queued_already_injected(sid):
+    return bool(sid) and os.path.isfile(_queued_flag_path(sid))
+
+
+def format_queued_prompt(messages, sid="", max_inline=8000):
+    """Format preserved queued user messages for Turn 1 injection after /clear."""
+    if not messages:
+        return ""
+    body = messages[0].strip() if len(messages) == 1 else "\n".join(f"[{i}] {m.strip()}" for i, m in enumerate(messages, 1))
+    header = (
+        f"Queued user message ({len(messages)}) preserved across /clear — handle immediately:"
+        if len(messages) == 1
+        else f"Queued user messages ({len(messages)}) preserved across /clear — handle in order immediately:"
+    )
+    if len(body) > max_inline and sid:
+        spill = os.path.join(STATE, "queued", f"{re.sub(r'[^\\w-]', '', sid)[:12]}.md")
+        write(spill, body + "\n")
+        body = f"{body[:4000]}\n[... truncated — read full queued message(s) at {spill}]"
+    return f"{header}\n{body}"
+
+
 def session(cfg, cli, pid, payload, starting=False):
     """This process's record, brought up to date. A new session id in the same process is what a clear looks like."""
     sid, path = payload["sid"], record_path(pid)
@@ -1184,6 +1409,11 @@ def on_start(cfg, cli, pid, payload):
     tasks = consume_task_snapshot(plan)
     if tasks:
         out.append(fill(texts.get("tasks", DEFAULTS["texts"]["tasks"]), tasks=tasks))
+    prev_sid = read_json(lineage_path()).get("parents", {}).get(payload["sid"]) if before else None
+    if prev_sid and not queued_already_injected(prev_sid):
+        q_msgs = undelivered_queued(cli, prev_sid, before)
+        if q_msgs:
+            out.append(format_queued_prompt(q_msgs, prev_sid))
     return "\n\n".join(out)
 
 
@@ -1390,6 +1620,7 @@ class Runner:
         self.tasks_wait_since = self.tasks_next_check = None
         self.last_key = self.last_output = 0.0
         self.sid = self.old_sid = self.prompt = None
+        self.queued_checked = False
 
     def log(self, text):
         with open(os.path.join(ROOT, "log"), "a") as f:
@@ -1497,7 +1728,8 @@ class Runner:
                 self.finish("SELF_CLEAR_CANCELLED: user typed hold during grace window")
                 return
             meta = read_json(os.path.join(self.folder, "meta.json"))
-            grace = 0 if meta.get("force") else max(0, int(config().get("grace_seconds") or 0))
+            pre_q = undelivered_queued(self.cli, self.sid, meta.get("transcript")) if self.sid else []
+            grace = 0 if (meta.get("force") or pre_q) else max(0, int(config().get("grace_seconds") or 0))
             if waited < grace:
                 return
         if self.state == "settle" and now - self.last_key > self.TYPING:
@@ -1557,11 +1789,20 @@ class Runner:
             self.finish("SELF_CLEAR_RESUMED" if cleared else "SELF_CLEAR_FAILED: resumed, but in the same session")
 
     def clear(self):
+        self.queued_checked = False
         self.log(f"SELF_CLEAR_SENT try={self.tries}")
         self.type_line(self.clear_command)
         self.go("clearing")
 
     def resume(self):
+        if not self.queued_checked and self.old_sid:
+            self.queued_checked = True
+            meta = read_json(os.path.join(self.folder, "meta.json"))
+            q_msgs = undelivered_queued(self.cli, self.old_sid, meta.get("transcript"))
+            if q_msgs:
+                mark_queued_injected(self.old_sid)
+                self.log(f"SELF_CLEAR_QUEUED_INJECTED count={len(q_msgs)}")
+                self.prompt = f"{self.prompt}\n\n{format_queued_prompt(q_msgs, self.old_sid)}"
         self.type_line(self.prompt, delay=1)  # the new session is still drawing itself
         self.go("resuming")
 
