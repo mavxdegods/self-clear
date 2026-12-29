@@ -37,7 +37,7 @@ One zero-dependency Python file covering the full coding-agent context lifecycle
 | **SQLite FTS5 recall + opt-in auto-recall** | Instant BM25 search (`self-clear recall "topic"`) across all past `PLAN.md` and `archive.md` files via stdlib `sqlite3`, plus opt-in `auto_recall_chars` on user prompts (deduped per session). |
 | **Real-data `savings` & `estimate`** | Quantify exact tokens, quota %, and Opus 5.6 API-equivalent `$` saved on your real transcripts (`self-clear savings`) or run instant what-if math (`self-clear estimate`). |
 | **Cross-CLI takeover & trace** | Switch mid-project between Claude Code, Codex, and `agy` (`self-clear takeover <old-sid>`) adopting the exact same `PLAN.md` + `archive.md` + recall DB, and inspect multi-clear chains via `self-clear trace`. |
-| **Safe background-job handling** | Clears are never forced — agents can defer if active jobs would be harmed. When armed, `self-clear` waits for running commands to finish before clearing, snapshots standing crons/logs for Turn 1 resume, pauses while you type, never answers open dialogs, blocks on live subagents (`--force` to override), and logs `metrics.jsonl` / `self-clear health`. |
+| **Safe background-job handling** | Clears are never forced — agents can defer if active jobs would be harmed. When armed, `self-clear` gives a 15s cancelable grace window (`'w'`/`'wait'` to hold), waits for running commands to finish before clearing, preserves queued user messages across `/clear`, delivers resumes via atomic bracketed paste, snapshots standing crons/logs for Turn 1 resume, pauses while you type, never answers open dialogs, blocks on live subagents (`--force` to override), and logs `metrics.jsonl` / `self-clear health`. |
 
 ---
 
@@ -84,7 +84,41 @@ Measured on **481 real production coding sessions (110,485 turns over 3 days)** 
 
 *(On flat-rate subscriptions like Claude Max, ChatGPT, or Gemini Team, the same **32–46%** reduction translates directly into lower 5-hour and weekly quota burn—more work before hitting rate limits.)*
 
-### Live v1.1 continuity &amp; reliability
+### Claude Code head-to-head: native auto-compaction vs `self-clear`
+
+<p align="center">
+  <img src="assets/claude-autocompact-vs-self-clear.png" width="760" alt="Claude Code native auto-compact vs self-clear across 959 sessions and 192 compacts: $0.38 vs $0.86 per reset (2.3x cheaper), 66.9k vs 80.4k-160k real post-reset context, 7.5s vs 38.4s pause, 100% resumed.">
+</p>
+
+Measured across **959 Claude Code transcripts** (14 days: **192 native auto-compactions** + **193 hidden `source="compact"` API calls** from `subagents/model-calls/calls.jsonl.record` vs **146 `self-clear` resumes**). Comparing identical interactive **Opus 5.6** sessions (`$4/$20`, real `ephemeral_1h` cache write `$8/M`, cache read `$0.40/M`):
+
+| Metric (Interactive Claude Opus 5.6) | Native Auto-Compact (`n=16` recent / `192` all) | `self-clear` (`n=28` recent) | Difference |
+|---|---:|---:|---|
+| **Hidden summarization API call** | **`$0.28–$0.37`** p50 (`9.2k` out tokens; **`$1.10–$1.47`** on cache miss) | **`$0.00`** *(state already in `PLAN.md`)* | No summarize call |
+| **Turn-1 cache rebuild** | **`64.4k`** `cw_1h` p50 (**`$0.50`**; up to `137k` / `$1.12`) | **`44.4k`** `cw_1h` p50 (**`$0.37`**; tight `$0.34–$0.38`) | `-20k` cache write |
+| **Total direct cost per reset** | **`$0.86`** p50 *(up to **`$1.82–$2.05`** on cache miss)* | **`~$0.38`** *(`$0.37` T1 + `~$0.01` plan edit)* | **`2.3×` cheaper** |
+| **Actual post-reset context** | **`80.4k`** p50 *(up to **`101k–160k`**; metadata reports `21k–28k`)* | **`66.9k`** p50 *(`+3.5k` over blank start, flat forever)* | **`13.5k–93k` leaner** |
+| **Wall-clock pause** | **`38.4s`** p50 interactive *(`64.7s` p50 all 192; mid-work freeze)* | **`7–8s`** mechanical *(`109ms` hooks + optional `15s` grace)* | **`5.1×` faster** |
+| **Execution reliability** | **`100%`** *(in-process)* | **`25/25` (`100%`)** resumed on try 1 *(`0` killed jobs; `2` auto-holds for active tasks)* | Tied at `100%` |
+
+Three non-obvious findings from inspecting raw Claude compaction telemetry:
+1. **Compaction metadata under-reports real landing size by `35k–60k` tokens:** `compactMetadata.postTokens` reports `21k–28k`, but Claude re-attaches recently read files (`<system-reminder>` attachments up to `40k+` chars) + preserved tail + a `~21k`-char summary—so actual next-turn API context is **`80.4k` p50** (spiking to **`160.1k`**).
+2. **Prompt-cache misses on compaction spike reset cost to `$1.82–$2.05`:** On 4 of 15 recent interactive compactions, the hidden summarize call missed cache and paid full `$4/M` input across `200k–309k` tokens (`$1.10–$1.47` before the Turn+1 rebuild).
+3. **Background `precomputed` compaction cuts visible pause (`0.3–0.5s`) but still burns full tokens:** Sessions with `precomputed: true` still ran `47–68s` Opus summarize calls in the background—including extra speculative calls that cost `~$0.36` each—and landed at `155k–160k` tokens.
+
+**Calibrated 200-turn Opus 5.6 burn (`+5k tok/turn`, 1h cache):**
+
+| Regime | Resets | Avg Ctx | Cache Read | 1h-Cache API-equiv | vs AC @ 500k | Total Pause |
+|---|---:|---:|---:|---:|---:|---:|
+| Native auto-compact @ **900k** *(1M default)* | 1 | `431k` | `86.2M` | `$47.01` | `+36.0%` | `38s` |
+| Native auto-compact @ **500k** | 2 | `267k` | `53.5M` | `$34.58` | baseline | `77s` |
+| **`self-clear` @ 500k** | 2 | `260k` | `51.9M` | **`$33.27`** | **`-3.8%`** | `15s` |
+| **`self-clear` @ 450k** | 2 | `235k` | `47.0M` | **`$31.31`** | **`-9.5%`** | `15s` |
+| **`self-clear` @ 300k** | 4 | `174k` | `34.9M` | **`$27.10`** | **`-21.6%`** | `30s` |
+
+*(Across all 3 CLIs post-v1.1: **`50/50` (`100%`)** cleared & resumed cleanly with `0` timeouts and `0` resume failures; `4` explicit user `'w'` holds canceled cleanly.)*
+
+### Live v1.1 continuity &amp; reliability (`agy`)
 
 Graded on live post-update production sessions (**4 consecutive v1.1 clears across 2 active Antigravity CLI (`agy`) workflows, 549 turns**) on the same multi-hour engineering task:
 
@@ -97,7 +131,7 @@ Graded on live post-update production sessions (**4 consecutive v1.1 clears acro
 | **Bounded `PLAN.md` size** | **`4.8 – 9.0 KB`** (zero truncation) | `5.8 KB` |
 | **Reliability / background safety** | **`4/4` (100%)** resumed on try 1 · **0 killed jobs** *(auto-waited 43s &amp; 4m17s for active runs)* | 2/2 resumed *(preserves in-process tasks)* |
 
-*(These continuity grades are from post-update `agy` runs; Claude Code &amp; Codex post-update continuity audits are being collected next.)*
+*(Codex post-update continuity audits are being collected next.)*
 
 Run `self-clear savings` on **your own local transcripts** (or `self-clear estimate` for an instant what-if calculation without transcripts—even before installing):
 
@@ -120,9 +154,10 @@ curl -sL https://raw.githubusercontent.com/mavxdegods/self-clear/main/self-clear
 
 A program cannot press keys in the terminal it runs in. `self-clear run` starts your CLI inside a pseudo-terminal and passes everything through. The CLI's own hooks report when a turn ends, a session starts, and a prompt is accepted, so it never guesses from screen text.
 
-- Clears are **never forced** — agents always have the option to defer if clearing right now would harm active background jobs (keep jobs inside the CLI harness).
+- Clears are **never forced** — agents only clear when convenient for both you and the agent (never right after a long report or open question), with a **15s cancelable grace window** (`'w'` or `'wait'` to hold).
 - Waits for the turn and any running in-harness background commands (`Claude` / `agy`) to finish before clearing, and snapshots standing crons/logs for Turn 1 resume.
-- Pauses while you are actively typing, verifies its typed word appears in the prompt box before pressing Enter (never answers an open dialog), and restores unsent drafts after resume.
+- Pauses while you are actively typing, verifies its typed word appears in the prompt box before pressing Enter (never answers an open dialog), preserves **queued user messages** and unsent drafts across `/clear`, and delivers resumes via **atomic bracketed paste**.
+- Names exact truncated or omitted sections in the `PARTIAL PLAN` banner whenever `PLAN.md` exceeds injection caps, so the agent knows immediately whether to read the full file.
 - Cancels cleanly if you send a message before the clear fires (Claude Code and Codex).
 - Refuses to clear while live subagents are running unless `--force` is passed.
 - Deterministically extracts **entity anchors** (touched file paths, ticket/URL refs, commit SHAs, recent errors) before every clear with zero LLM cost—so exact identifiers survive even if omitted from `PLAN.md`.
@@ -180,7 +215,7 @@ Then work normally. The agent clears itself when context hits the clear mark or 
 ```json
 {
   "marks": {
-    "claude": { "save": "40%", "clear": "50%", "window": 1000000 },
+    "claude": { "save": "45%", "clear": "50%", "window": 1000000 },
     "codex": { "save": "50%", "clear": "60%", "window": 475000 }
   },
   "show_last_seconds": 120,
