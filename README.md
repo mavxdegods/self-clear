@@ -133,6 +133,19 @@ Three non-obvious findings from inspecting raw Claude compaction telemetry:
 2. **Prompt-cache misses on compaction spike reset cost to `$1.82–$2.05`:** On 4 of 15 recent interactive compactions, the hidden summarize call missed cache and paid full `$4/M` input across `200k–309k` tokens (`$1.10–$1.47` before the Turn+1 rebuild).
 3. **Background `precomputed` compaction cuts visible pause (`0.3–0.5s`) but still burns full tokens:** Sessions with `precomputed: true` still ran `47–68s` Opus summarize calls in the background—including extra speculative calls that cost `~$0.36` each—and landed at `155k–160k` tokens.
 
+**Post-reset cold start (cache rebuild &amp; first 3 turns, Opus 5.6 1h cache):**
+
+Both `/clear` and auto-compaction invalidate the prompt prefix cache after the static system/tools block (`~22k` tokens), so Turn 1 after either reset pays a cold prefill (`cache_creation_input_tokens`). Auto-compaction's cold start is heavier and slower—on top of its summarization pass:
+
+| Cold-start metric (Interactive Claude Opus 5.6) | `self-clear` (`n=28`) | Native Auto-Compact (`n=18`) |
+|---|---:|---:|
+| **Turn-1 cold prefill (`cache_write`)** | **`44.4k` tokens** (`$0.37`) | **`64.4k` tokens** (`$0.50`, up to `137k` / `$1.12`) |
+| **Turn-1 digest latency** | **`4.1s`** p50 (`max 16s`) | **`7.4s`** p50 **on top of `38.4s` compacting** (`~46s` total) |
+| **First 3 turns total cost** | **`$0.62`** p50 (`mean $0.65`) | **`$0.79`** p50 **+ `$0.33` summarize call = `$1.12`** (`~1.8×` higher) |
+| **Extra `PLAN.md` re-reads (T1–T3)** | **`0 / 28`** sessions *(when within cap)* | N/A *(re-attaches files automatically, adding `+20k` cold prefill)* |
+
+*(On `agy` across `n=163` clears, Turn-1 cold prefill is **`29.4k`** tokens and **`1.0s`** p50 to first planner response.)*
+
 **Calibrated 200-turn Opus 5.6 burn (`+5k tok/turn`, 1h cache):**
 
 | Regime | Resets | Avg Ctx | Cache Read | 1h-Cache API-equiv | vs AC @ 500k | Total Pause |
