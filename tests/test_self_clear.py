@@ -650,8 +650,6 @@ def test_runner_waits_for_pty_echo_to_settle_before_enter_and_retries_enter(sc, 
     finally:
         os.close(r_fd)
         os.close(w_fd)
-
-
 def test_restored_plan_prioritizes_tasks_ahead_of_decisions(sc, tmp_path):
     cfg = json.loads(json.dumps(sc.DEFAULTS))
     plan = tmp_path / "PLAN.md"
@@ -781,5 +779,34 @@ def test_undelivered_queued_messages_preserved_across_clear(sc, tmp_path, monkey
     finally:
         os.close(r_fd)
         os.close(w_fd)
+
+
+def test_exited_background_task_output_and_taskstop_do_not_block_clear(sc, tmp_path):
+    """Killed/exited background Bash tasks append '[exited with code N]' bumping mtime; never stall /clear for 10m."""
+    out_exited = tmp_path / "bdkest5nj.output"
+    out_exited.write_text("127.0.0.1 GET / 200\n\n[exited with code 143]\n")
+    assert sc._task_output_exited(str(out_exited)) is True
+
+    out_running = tmp_path / "brunning1.output"
+    out_running.write_text("server listening on :4321\n")
+    assert sc._task_output_exited(str(out_running)) is False
+
+    tp = tmp_path / "sess.jsonl"
+    tp.write_text(
+        "\n".join([
+            json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "tu_1", "name": "Bash", "input": {"command": "serve", "run_in_background": True}},
+            ]}}),
+            json.dumps({"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "tu_1", "content": "Command running in background with ID: bdkest5nj"},
+            ]}}),
+            json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "tu_stop", "name": "TaskStop", "input": {"task_id": "bdkest5nj"}},
+            ]}}),
+        ]) + "\n"
+    )
+    info = sc.open_background_tasks(str(tp))
+    assert info["running"] == []
+
 
 

@@ -993,6 +993,19 @@ def record_lineage(sid, parent_sid=None, cli=None, plan=None, transcript=None):
     write(lineage_path(), json.dumps(data, indent=2))
 
 
+def _task_output_exited(path):
+    """True when a background task output file already ends with a terminal exit marker."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - 512))
+            tail = f.read().decode("utf-8", "replace").strip()
+        return bool(re.search(r"\[exited with code -?\d+\]\s*$", tail))
+    except OSError:
+        return False
+
+
 def open_background_tasks(transcript):
     """Inspect a Claude Code or agy transcript for running short commands and standing crons/schedules.
     Returns {"running": [dict, ...], "schedules": [dict, ...]}."""
@@ -1056,7 +1069,11 @@ def open_background_tasks(transcript):
                 if not isinstance(x, dict):
                     continue
                 inp = x.get("input") or {}
-                if x.get("type") == "tool_use" and (x.get("name") in ("Monitor", "CronCreate") or inp.get("run_in_background")):
+                if x.get("type") == "tool_use" and x.get("name") == "TaskStop":
+                    stop_tid = inp.get("task_id") or inp.get("id")
+                    if stop_tid:
+                        cl_ended.add(str(stop_tid))
+                elif x.get("type") == "tool_use" and (x.get("name") in ("Monitor", "CronCreate") or inp.get("run_in_background")):
                     what = inp.get("description") or inp.get("cron") or inp.get("command") or inp.get("prompt") or ""
                     cl_started[x["id"]] = (x["name"], str(what).replace("\n", " ")[:160])
                 elif x.get("type") == "tool_result" and x.get("tool_use_id") in cl_started:
@@ -1086,14 +1103,14 @@ def open_background_tasks(transcript):
             running.append(info)
 
     for k, (kind, what) in cl_started.items():
-        if k in cl_ended and kind != "CronCreate":
-            continue
         tid = cl_ids.get(k, k)
+        if (k in cl_ended or tid in cl_ended) and kind != "CronCreate":
+            continue
         if kind == "CronCreate":
             schedules.append({"id": tid, "kind": "schedule", "log": "", "desc": f"CronCreate ({tid}): {what}"})
         else:
             out = glob.glob(f"/private/tmp/claude-*/*/*/tasks/{tid}.output") or glob.glob(f"/tmp/claude-*/*/*/tasks/{tid}.output")
-            if out and os.path.isfile(out[0]) and now - os.path.getmtime(out[0]) <= 600:
+            if out and os.path.isfile(out[0]) and not _task_output_exited(out[0]) and now - os.path.getmtime(out[0]) <= 600:
                 running.append({"id": tid, "kind": "task", "log": out[0], "desc": f"{kind} ({tid}): {what}"})
 
     return {"running": running, "schedules": schedules}
