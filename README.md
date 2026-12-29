@@ -82,7 +82,34 @@ Measured on **481 real production coding sessions (110,485 turns over 3 days)** 
 | **Bounded `self-clear` @ 60%** (45k base) | 27.3B | -41.5% | $8,367 | **-32.3%** ($3,999) |
 | **Bounded `self-clear` @ 40%** (45k base) | **18.8B** | **-59.6%** | **$6,704** | **-45.8%** ($5,662) |
 
-*(On flat-rate subscriptions like Claude Max, ChatGPT, or Gemini Team, the same **32–46%** reduction translates directly into lower 5-hour and weekly quota burn—more work before hitting rate limits.)*
+*(On flat-rate subscriptions like Claude Max, Claude Ultra, ChatGPT, or Gemini Team, the same **32–46%** reduction translates directly into lower 5-hour and weekly quota burn—more work before hitting rate limits.)*
+
+### Estimated monthly savings (Claude Max, Ultra &amp; API)
+
+Based on the measured **`32%–46%`** Claude Opus 5.6 token-burn reduction (`self-clear` at `60%` vs `40%` vs default auto-compact) and published API list rates (`$4/M` input, `$5–$8/M` cache write, `$0.20–$0.40/M` cache read, `$20/M` output):
+
+**1. Flat subscriptions (effective quota unlocked &amp; tier/seat savings)**
+
+Cutting quota burn by `32%–46%` multiplies the turns you get out of the same weekly cap by **`1.47× – 1.85×`** (`1 / (1 - savings)`):
+
+| Plan | Monthly fee | Effective quota unlocked | Same-workload quota used | Direct cash saved when… |
+|---|---:|---:|---:|---|
+| **Claude Max** | `$100/mo` | **`+$47 – $85/mo`** *(acts like `$147–$185/mo`)* | `$54 – $68` of cap | You avoid upgrading to Ultra (**`$100/mo`**) |
+| **Claude Ultra** | `$200/mo` | **`+$94 – $170/mo`** *(acts like `$294–$370/mo`)* | `$108 – $136` of cap | You step down Ultra → Max (**`$100/mo`**) or avoid a 2nd Ultra seat (**`$200/mo`**) |
+
+*(Using a wider `450k / 500k` mark on 1M Claude windows still cuts burn `~33%` vs default `900k` auto-compact → **`1.49×`** more weekly turns / **`+$98/mo`** effective value on Ultra.)*
+
+**2. Extra Usage overage &amp; direct API pay-as-you-go**
+
+Every dollar past your weekly subscription cap (or on direct API billing) saves **`32%–46%`** in cash:
+
+| Monthly Opus 5.6 spend (API or Extra Usage) | Est. monthly cash saved (`32%–46%`) | Est. annual savings |
+|---|---:|---:|
+| **`$300/mo`** *(solo daily coding)* | **`$96 – $138/mo`** | `$1,150 – $1,650/yr` |
+| **`$1,000/mo`** *(full-time heavy Claude Code)* | **`$320 – $460/mo`** | `$3,840 – $5,520/yr` |
+| **`$5,000/mo`** *(multi-agent / parallel sessions)* | **`$1,600 – $2,300/mo`** | `$19,200 – $27,600/yr` |
+
+Run `self-clear savings --days 30` on your own transcripts for your exact monthly figure.
 
 ### Claude Code head-to-head: native auto-compaction vs `self-clear`
 
