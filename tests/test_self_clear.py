@@ -809,4 +809,46 @@ def test_exited_background_task_output_and_taskstop_do_not_block_clear(sc, tmp_p
     assert info["running"] == []
 
 
+def test_queue_operation_task_notification_and_carried_queued_messages(sc, tmp_path, monkeypatch):
+    """Modern Claude Code emits <task-notification> in queue-operation/attachment rows, and Runner carries pre_q across /clear."""
+    tp = tmp_path / "sess2.jsonl"
+    tp.write_text(
+        "\n".join([
+            json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "tu_bg2", "name": "Bash", "input": {"command": "sleep 1", "run_in_background": True}},
+            ]}}),
+            json.dumps({"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "tu_bg2", "content": '{"resultType":"task","taskId":"b1ehecz1v","status":"working"}'},
+            ]}}),
+            json.dumps({
+                "type": "queue-operation", "operation": "enqueue",
+                "content": "<task-notification>\n<task-id>b1ehecz1v</task-id>\n<tool-use-id>tu_bg2</tool-use-id>\n<status>completed</status>\n</task-notification>",
+            }),
+        ]) + "\n"
+    )
+    assert sc.open_background_tasks(str(tp))["running"] == []
+
+    # Verify Runner preserves pre_q even if post-clear undelivered_queued returns []
+    folder = tmp_path / "run_carry"
+    folder.mkdir()
+    (folder / "meta.json").write_text(json.dumps({"plan": str(tmp_path / "PLAN.md"), "transcript": str(tp)}))
+    monkeypatch.setattr(sc, "undelivered_queued", lambda cli, sid, tp=None, home=None: [])
+    r_fd, w_fd = os.pipe()
+    try:
+        p = sc.Runner("claude", w_fd, str(folder), "/clear")
+        p.old_sid = "old-sid-carry"
+        p.prompt = "resume from PLAN.md"
+        p.pre_q = ["carry this across clear"]
+        p.resume()
+        assert "carry this across clear" in p.prompt
+    finally:
+        os.close(r_fd)
+        os.close(w_fd)
+
+    # Voluntary cancel/defer outcomes do not trigger health alerts
+    alerts = sc.record_metric(sc.config(), "claude", "old-sid", "", None, None, "SELF_CLEAR_CANCELLED")
+    assert not any("outcome=" in a for a in alerts)
+
+
+
 

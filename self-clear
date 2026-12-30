@@ -624,7 +624,7 @@ def record_metric(cfg, cli, old_sid, new_sid, plan_path, transcript, outcome):
         alerts.append(f"{'post_clear_t1' if post_t1 is not None else 'turn1_tokens'}={chk_t1}>{max_t1}")
     if dur is not None and dur < 8.0:
         alerts.append(f"duration_min={dur}<8")
-    if outcome != "SELF_CLEAR_RESUMED":
+    if outcome not in ("SELF_CLEAR_RESUMED", "SELF_CLEAR_CANCELLED", "SELF_CLEAR_DEFERRED_FOR_READER"):
         alerts.append(f"outcome={outcome}")
     rec = {
         "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1063,8 +1063,15 @@ def open_background_tasks(transcript):
                 if agy_started.get(m.group(1), {}).get("kind") == "timer":
                     agy_finished.add(m.group(1))
         msg_content = (d.get("message") or {}).get("content")
+        cl_texts = []
+        if isinstance(content, str) and ("<tool-use-id>" in content or "<task-id>" in content or '"taskId"' in content):
+            cl_texts.append(content)
+        att = d.get("attachment")
+        if isinstance(att, dict) and isinstance(att.get("prompt"), str):
+            cl_texts.append(att["prompt"])
         if msg_content:
-            texts = [msg_content] if isinstance(msg_content, str) else []
+            if isinstance(msg_content, str):
+                cl_texts.append(msg_content)
             for x in msg_content if isinstance(msg_content, list) else []:
                 if not isinstance(x, dict):
                     continue
@@ -1076,16 +1083,24 @@ def open_background_tasks(transcript):
                 elif x.get("type") == "tool_use" and (x.get("name") in ("Monitor", "CronCreate") or inp.get("run_in_background")):
                     what = inp.get("description") or inp.get("cron") or inp.get("command") or inp.get("prompt") or ""
                     cl_started[x["id"]] = (x["name"], str(what).replace("\n", " ")[:160])
-                elif x.get("type") == "tool_result" and x.get("tool_use_id") in cl_started:
-                    m = re.search(r"(?:task|ID):?\s*`?([\w-]{6,})", str(x.get("content")))
-                    if m:
-                        cl_ids[x["tool_use_id"]] = m.group(1)
+                elif x.get("type") == "tool_result":
+                    raw_res = str(x.get("content") or "")
+                    cl_texts.append(raw_res)
+                    if x.get("tool_use_id") in cl_started:
+                        m = re.search(r'(?:agentId|taskId|task|ID)["\s:=`]+([\w-]{6,})', raw_res)
+                        if m:
+                            cl_ids[x["tool_use_id"]] = m.group(1)
                 elif x.get("type") == "text":
-                    texts.append(x.get("text", ""))
-            for t in texts:
-                for m in re.finditer(r"<tool-use-id>(\w+)</tool-use-id>.*?<status>(\w+)</status>", t, re.S):
-                    if m.group(2) != "running":
-                        cl_ended.add(m.group(1))
+                    cl_texts.append(x.get("text", ""))
+        for t in cl_texts:
+            for m in re.finditer(r"<tool-use-id>(\w+)</tool-use-id>.*?<status>(\w+)</status>", t, re.S):
+                if m.group(2) != "running":
+                    cl_ended.add(m.group(1))
+            for m in re.finditer(r"<task-id>([\w-]+)</task-id>.*?<status>(\w+)</status>", t, re.S):
+                if m.group(2) != "running":
+                    cl_ended.add(m.group(1))
+            for m in re.finditer(r'"taskId"\s*:\s*"([\w-]+)"[^}]{0,200}"status"\s*:\s*"(completed|failed|killed|cancelled|stopped|exited)"', t):
+                cl_ended.add(m.group(1))
 
     for tid, info in agy_started.items():
         if tid in agy_finished or info["kind"] == "timer":
@@ -1110,7 +1125,7 @@ def open_background_tasks(transcript):
             schedules.append({"id": tid, "kind": "schedule", "log": "", "desc": f"CronCreate ({tid}): {what}"})
         else:
             out = glob.glob(f"/private/tmp/claude-*/*/*/tasks/{tid}.output") or glob.glob(f"/tmp/claude-*/*/*/tasks/{tid}.output")
-            if out and os.path.isfile(out[0]) and not _task_output_exited(out[0]) and now - os.path.getmtime(out[0]) <= 600:
+            if out and os.path.isfile(out[0]) and not _task_output_exited(out[0]) and now - os.path.getmtime(out[0]) <= 180:
                 running.append({"id": tid, "kind": "task", "log": out[0], "desc": f"{kind} ({tid}): {what}"})
 
     return {"running": running, "schedules": schedules}
@@ -1638,6 +1653,7 @@ class Runner:
         self.last_key = self.last_output = 0.0
         self.sid = self.old_sid = self.prompt = None
         self.queued_checked = False
+        self.pre_q = []
 
     def log(self, text):
         with open(os.path.join(ROOT, "log"), "a") as f:
@@ -1746,6 +1762,8 @@ class Runner:
                 return
             meta = read_json(os.path.join(self.folder, "meta.json"))
             pre_q = undelivered_queued(self.cli, self.sid, meta.get("transcript")) if self.sid else []
+            if pre_q:
+                self.pre_q = pre_q
             grace = 0 if (meta.get("force") or pre_q) else max(0, int(config().get("grace_seconds") or 0))
             if waited < grace:
                 return
@@ -1815,7 +1833,14 @@ class Runner:
         if not self.queued_checked and self.old_sid:
             self.queued_checked = True
             meta = read_json(os.path.join(self.folder, "meta.json"))
-            q_msgs = undelivered_queued(self.cli, self.old_sid, meta.get("transcript"))
+            post_q = undelivered_queued(self.cli, self.old_sid, meta.get("transcript"))
+            seen, q_msgs = set(), []
+            for m in [*self.pre_q, *post_q]:
+                k = _norm_queued(m)
+                if k and k not in seen:
+                    seen.add(k)
+                    q_msgs.append(m)
+            self.pre_q = []
             if q_msgs:
                 mark_queued_injected(self.old_sid)
                 self.log(f"SELF_CLEAR_QUEUED_INJECTED count={len(q_msgs)}")
@@ -1843,6 +1868,7 @@ class Runner:
         self.keys, self.held = ([(time.time() + 1, back)] if back and not self.retry_at else []), b""
         self.check = self.retry_at = self.blocked_since = None
         self.tasks_wait_since = self.tasks_next_check = None
+        self.pre_q = []
         self.go("idle")
 
 
@@ -1956,7 +1982,13 @@ def clear(note, force=False):
     prompt = fill(cfg["texts"]["resume"], plan=plan, note=f" My note from before the clear: {note}" if note else "")
     write(os.path.join(folder, "request"), " ".join(prompt.split()))  # one line: a line break would send half of it
     write(os.path.join(folder, "meta.json"), json.dumps({"plan": plan, "transcript": record.get("transcript") or "", "force": bool(force)}))
-    print("SELF_CLEAR_ARMED: end your turn now. Waits for idle + active commands to finish, preserves standing crons/logs, then clears and resumes from " + plan)
+    bg_note = ""
+    if not force and record.get("transcript"):
+        running = open_background_tasks(record["transcript"])["running"]
+        if running:
+            descs = "; ".join(item.get("desc") or item.get("id") or "task" for item in running[:3])
+            bg_note = f" | WAITING_ON_BG_TASKS: {descs} (pass --force to clear immediately)"
+    print("SELF_CLEAR_ARMED: end your turn now. Waits for idle + active commands to finish, preserves standing crons/logs, then clears and resumes from " + plan + bg_note)
 
 
 # API-equivalent list pricing ($ per 1M tokens) for estimating savings from real transcripts.
